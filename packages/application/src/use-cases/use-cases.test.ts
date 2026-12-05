@@ -1,0 +1,196 @@
+import { describe, expect, it } from 'vitest';
+import { CaseId, ClueId, INVESTIGATION_RULES, InvestigationId, SuspectId } from '@mystery/domain';
+import { buildCase, ids } from '@mystery/domain/testing';
+import {
+  FakeCaseRepository,
+  FakeInvestigationRepository,
+  ScriptedDialogue,
+  SequentialIds,
+} from '../testing/fakes.js';
+import { ExamineClue } from './examine-clue.js';
+import { InterrogateSuspect } from './interrogate-suspect.js';
+import { MakeAccusation } from './make-accusation.js';
+import { StartInvestigation } from './start-investigation.js';
+
+/** Monta tudo como a API faria (um mini "composition root" de teste). */
+function setup() {
+  const cases = new FakeCaseRepository([buildCase()]);
+  const investigations = new FakeInvestigationRepository();
+  const dialogue = new ScriptedDialogue();
+  return {
+    investigations,
+    dialogue,
+    start: new StartInvestigation({ cases, investigations, ids: new SequentialIds() }),
+    interrogate: new InterrogateSuspect({ cases, investigations, dialogue }),
+    examine: new ExamineClue({ cases, investigations }),
+    accuse: new MakeAccusation({ cases, investigations }),
+  };
+}
+
+async function started() {
+  const app = setup();
+  const result = await app.start.execute({ caseId: ids.case });
+  if (!result.ok) throw new Error('setup falhou');
+  return { ...app, investigationId: InvestigationId(result.value.investigationId) };
+}
+
+describe('StartInvestigation', () => {
+  it('creates and saves a new investigation, exposing only public data', async () => {
+    const { start, investigations } = setup();
+    const result = await start.execute({ caseId: ids.case });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.investigationId).toBe('inv-1');
+    expect(result.value.maxQuestions).toBe(INVESTIGATION_RULES.maxInterrogations);
+    expect(result.value.examinables.map((e) => e.id)).toEqual([ids.sceneClue, ids.otherSceneClue]);
+    expect(investigations.saved.has('inv-1')).toBe(true);
+
+    // Segurança: nada de segredos ou culpado na saída.
+    const json = JSON.stringify(result.value);
+    expect(json).not.toContain('segredo');
+    expect(json).not.toContain('culprit');
+  });
+
+  it('fails for an unknown case', async () => {
+    const { start } = setup();
+    expect(await start.execute({ caseId: CaseId('nao-existe') })).toEqual({
+      ok: false,
+      error: 'CASE_NOT_FOUND',
+    });
+  });
+});
+
+describe('InterrogateSuspect', () => {
+  it('asks the dialogue port with the suspect, history and known clues, then saves', async () => {
+    const { interrogate, dialogue, investigationId } = await started();
+
+    await interrogate.execute({ investigationId, suspectId: ids.loki, question: 'Primeira?' });
+    const result = await interrogate.execute({
+      investigationId,
+      suspectId: ids.loki,
+      question: '  Segunda?  ',
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        answer: 'Não sei de nada.',
+        newClue: null,
+        remainingQuestions: INVESTIGATION_RULES.maxInterrogations - 2,
+      },
+    });
+    const lastCall = dialogue.calls.at(-1)!;
+    expect(lastCall.suspect.id).toBe(ids.loki);
+    expect(lastCall.question).toBe('Segunda?');
+    expect(lastCall.history.map((h) => h.question)).toEqual(['Primeira?']);
+    expect(lastCall.knownClues.map((c) => c.id)).toEqual([ids.lokiTestimony]);
+  });
+
+  it('returns the clue revealed by the suspect', async () => {
+    const { interrogate, dialogue, investigationId } = await started();
+    dialogue.reply = { answer: 'Eu estava pescando...', revealedClueId: ids.lokiTestimony };
+
+    const result = await interrogate.execute({
+      investigationId,
+      suspectId: ids.loki,
+      question: 'Álibi?',
+    });
+    expect(result.ok && result.value.newClue?.id).toBe(ids.lokiTestimony);
+  });
+
+  it('does NOT call the dialogue (nem gasta IA) when the question is invalid', async () => {
+    const { interrogate, dialogue, investigationId } = await started();
+
+    const result = await interrogate.execute({
+      investigationId,
+      suspectId: SuspectId('odin'),
+      question: 'Oi?',
+    });
+
+    expect(result).toEqual({ ok: false, error: 'UNKNOWN_SUSPECT' });
+    expect(dialogue.calls).toHaveLength(0);
+  });
+
+  it('fails for an unknown investigation', async () => {
+    const { interrogate } = await started();
+    const result = await interrogate.execute({
+      investigationId: InvestigationId('nao-existe'),
+      suspectId: ids.loki,
+      question: 'Oi?',
+    });
+    expect(result).toEqual({ ok: false, error: 'INVESTIGATION_NOT_FOUND' });
+  });
+});
+
+describe('ExamineClue', () => {
+  it('discovers a scene clue and only saves when something changed', async () => {
+    const { examine, investigations, investigationId } = await started();
+    const savesAfterStart = investigations.saveCount;
+
+    const first = await examine.execute({ investigationId, clueId: ids.sceneClue });
+    const second = await examine.execute({ investigationId, clueId: ids.sceneClue });
+
+    expect(first.ok && first.value.isNew).toBe(true);
+    expect(second.ok && second.value.isNew).toBe(false);
+    expect(investigations.saveCount).toBe(savesAfterStart + 1);
+  });
+
+  it('propagates domain errors', async () => {
+    const { examine, investigationId } = await started();
+    expect(await examine.execute({ investigationId, clueId: ClueId('nao-existe') })).toEqual({
+      ok: false,
+      error: 'UNKNOWN_CLUE',
+    });
+  });
+});
+
+describe('MakeAccusation', () => {
+  async function readyToAccuse() {
+    const app = await started();
+    await app.examine.execute({ investigationId: app.investigationId, clueId: ids.sceneClue });
+    await app.examine.execute({ investigationId: app.investigationId, clueId: ids.otherSceneClue });
+    return app;
+  }
+
+  it('solves the case and reveals the culprit', async () => {
+    const { accuse, investigationId } = await readyToAccuse();
+    const result = await accuse.execute({
+      investigationId,
+      suspectId: ids.loki,
+      reasoning: 'Cabelo ruivo.',
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        correct: true,
+        status: 'solved',
+        culprit: { id: 'loki', name: 'LOKI', role: 'deus' },
+      },
+    });
+  });
+
+  it('persists the failure: a wrong accusation ends the game', async () => {
+    const { accuse, interrogate, investigationId } = await readyToAccuse();
+    await accuse.execute({ investigationId, suspectId: ids.hodr, reasoning: 'Ele jogou o dardo.' });
+
+    // Carregado de novo do repositório: o estado "failed" foi salvo.
+    const after = await interrogate.execute({
+      investigationId,
+      suspectId: ids.loki,
+      question: 'E agora?',
+    });
+    expect(after).toEqual({ ok: false, error: 'INVESTIGATION_CLOSED' });
+  });
+
+  it('requires enough clues', async () => {
+    const { accuse, investigationId } = await started();
+    expect(
+      await accuse.execute({ investigationId, suspectId: ids.loki, reasoning: 'Intuição.' }),
+    ).toEqual({
+      ok: false,
+      error: 'NOT_ENOUGH_CLUES',
+    });
+  });
+});

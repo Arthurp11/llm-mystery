@@ -1,8 +1,11 @@
 /**
- * @mystery/domain
- *
- * Camada mais interna da Clean Architecture: regras puras do jogo.
- * NÃO pode importar nada de fora (nem framework, nem banco, nem LLM).
- * As entidades reais (Suspect, Clue, Case...) chegam na Fase 1.
+ * @mystery/domain — camada mais interna da Clean Architecture.
+ * Regras puras do jogo. NÃO importa nada de fora (o dependency-cruiser garante).
  */
-export const GAME_TITLE = 'Ragnarök Files';
+export * from './shared/result.js';
+export * from './shared/identifiers.js';
+export * from './rules.js';
+export type * from './suspect.js';
+export type * from './clue.js';
+export * from './mystery-case.js';
+export * from './investigation.js';

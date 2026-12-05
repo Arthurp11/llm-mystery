@@ -22,11 +22,27 @@ apps/
 packages/
   domain/        regras puras do jogo
   application/   casos de uso + ports
+  infrastructure/ adapters (memória hoje; Postgres e LLM depois) + conteúdo dos casos
   contracts/     schemas zod compartilhados
 docs/
   CONCEITOS.md   guia de todos os conceitos usados
   adr/           decisões de arquitetura
 ```
+
+## Regras do jogo
+
+- Você tem **15 perguntas** antes do Ragnarök.
+- Pistas vêm de **examinar o cenário** ou de **interrogar** suspeitos.
+- Para acusar, é preciso ter **pelo menos 2 pistas**.
+- **Errou a acusação, perdeu.**
+
+## Arquitetura
+
+```
+domain  ←  application  ←  infrastructure  ←  apps
+```
+
+As dependências só apontam para dentro. A regra é verificada no CI pelo [dependency-cruiser](.dependency-cruiser.cjs) (`pnpm arch`).
 
 ## Rodando localmente
 
@@ -45,13 +61,13 @@ Abra http://localhost:5173.
 ## Qualidade
 
 ```bash
-pnpm lint && pnpm typecheck && pnpm test && pnpm build
+pnpm lint && pnpm arch && pnpm typecheck && pnpm test && pnpm build
 ```
 
 ## Roadmap
 
 - [x] Fase 0: fundação do monorepo
-- [ ] Fase 1: domínio + Clean Architecture
+- [x] Fase 1: domínio + Clean Architecture
 - [ ] Fase 2: jogo Phaser com LLM falso
 - [ ] Fase 3: LLM local (Ollama), structured output, streaming
 - [ ] Fase 4: embeddings, pgvector, RAG

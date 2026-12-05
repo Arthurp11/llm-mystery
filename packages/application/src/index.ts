@@ -1,8 +1,14 @@
 /**
- * @mystery/application
- *
- * Casos de uso (InterrogateSuspect, MakeAccusation...) e PORTS
- * (interfaces como LLMProvider, VectorStore). Depende só de @mystery/domain.
- * Conteúdo real na Fase 1.
+ * @mystery/application — casos de uso + ports.
+ * Depende só de @mystery/domain.
  */
 export { GAME_TITLE } from '@mystery/domain';
+export type * from './ports/repositories.js';
+export type * from './ports/suspect-dialogue.js';
+export type * from './ports/id-generator.js';
+export type * from './errors.js';
+export * from './views.js';
+export * from './use-cases/start-investigation.js';
+export * from './use-cases/interrogate-suspect.js';
+export * from './use-cases/examine-clue.js';
+export * from './use-cases/make-accusation.js';

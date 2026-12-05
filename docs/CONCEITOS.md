@@ -153,3 +153,28 @@ Phaser (jogador digita)
   ← SSE streaming
 Phaser exibe a fala + emoção
 ```
+
+## 5. Fase 1: domínio e Clean Architecture na prática
+
+| Conceito                                                              | Onde ver no código                                                                                     |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **Entidade** (tem identidade)                                         | `Suspect`, `Investigation` em `packages/domain/src`                                                    |
+| **Value Object** (definido pelo valor, imutável, validado na criação) | `SuspectId`, `ClueId` em `shared/identifiers.ts`                                                       |
+| **Branded types** (ids incompatíveis entre si, custo zero em runtime) | `shared/identifiers.ts`                                                                                |
+| **Aggregate Root** (única porta de entrada para mudar o estado)       | `Investigation`: todo o estado é privado                                                               |
+| **Invariante** (regra que nunca pode ser quebrada)                    | `MysteryCase.create` e os métodos da `Investigation`                                                   |
+| **Result vs exceção**                                                 | `Result` para erros esperados (`NOT_ENOUGH_CLUES`); exceção para bugs de conteúdo (`InvalidCaseError`) |
+| **Discriminated union**                                               | `ClueSource` (`kind: 'scene' \| 'testimony'`)                                                          |
+| **Caso de uso** (orquestra, não decide)                               | `packages/application/src/use-cases`                                                                   |
+| **Port** (interface definida pela aplicação)                          | `ports/repositories.ts`, `ports/suspect-dialogue.ts`                                                   |
+| **Adapter** (implementação concreta do port)                          | `packages/infrastructure/src/persistence`                                                              |
+| **Injeção de dependência**                                            | os casos de uso recebem os ports no construtor                                                         |
+| **Test double**                                                       | `packages/application/src/testing/fakes.ts`                                                            |
+| **View** (o que pode sair para o jogador)                             | `views.ts`: nunca expõe `secret` nem o culpado                                                         |
+| **Snapshot** (estado plano para persistir)                            | `Investigation.toSnapshot()` / `restore()`                                                             |
+| **Arquitetura verificada**                                            | `.dependency-cruiser.cjs` + `pnpm arch` no CI                                                          |
+
+### Duas decisões que valem uma entrevista
+
+1. **Validar antes de chamar a IA.** `InterrogateSuspect` chama `checkCanInterrogate` antes do port de diálogo. Pergunta inválida não gasta tokens.
+2. **O domínio não confia no LLM.** Se a resposta disser "revelei a pista X", a `Investigation` só aceita se X for mesmo um testemunho daquele suspeito. É um guardrail contra alucinação implementado como regra de negócio, testado sem nenhum LLM.
