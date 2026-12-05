@@ -32,6 +32,7 @@ export type InvestigationError =
   | 'EMPTY_QUESTION'
   | 'QUESTION_TOO_LONG'
   | 'NO_QUESTIONS_LEFT'
+  | 'REPEATED_QUESTION'
   | 'NOT_ENOUGH_CLUES'
   | 'EMPTY_REASONING';
 
@@ -139,10 +140,18 @@ export class Investigation {
     const suspect = mysteryCase.findSuspect(suspectId);
     if (!suspect) return err('UNKNOWN_SUSPECT');
 
-    const trimmed = question.trim();
-    if (trimmed === '') return err('EMPTY_QUESTION');
-    if (trimmed.length > INVESTIGATION_RULES.maxQuestionLength) return err('QUESTION_TOO_LONG');
+    // Normaliza UMA vez e usa para tudo: "?" ou "🤔" sozinhos não têm conteúdo.
+    const normalized = normalizeQuestion(question);
+    if (normalized === '') return err('EMPTY_QUESTION');
+    if (question.trim().length > INVESTIGATION_RULES.maxQuestionLength) {
+      return err('QUESTION_TOO_LONG');
+    }
     if (this.remainingQuestions <= 0) return err('NO_QUESTIONS_LEFT');
+
+    const alreadyAsked = this.historyWith(suspectId).some(
+      (past) => normalizeQuestion(past.question) === normalized,
+    );
+    if (alreadyAsked) return err('REPEATED_QUESTION');
 
     return ok(suspect);
   }
@@ -233,4 +242,26 @@ export class Investigation {
     this.discoveredClueIds.push(clueId);
     return true;
   }
+}
+
+/**
+ * Reduz a pergunta à sua "essência" para detectar perguntas vazias e repetidas.
+ *
+ * 1. NFC: o mesmo "ê" pode vir como 1 caractere ou como "e" + acento combinante
+ *    (alguns teclados e o "colar" do macOS/iOS geram a segunda forma). NFC unifica.
+ * 2. Minúsculas.
+ * 3. Remove pontuação (\p{P}), símbolos/emoji (\p{S}) e caracteres invisíveis
+ *    que montam emojis compostos: ZWJ e outros de formatação (\p{Cf}) e
+ *    seletores de variação (U+FE00 a U+FE0F, o "️" de "❤️").
+ * 4. Junta espaços repetidos.
+ *
+ * Acentos são mantidos: "está" e "esta" são palavras diferentes em português.
+ */
+function normalizeQuestion(question: string): string {
+  return question
+    .normalize('NFC')
+    .toLocaleLowerCase('pt-BR')
+    .replace(/[\p{P}\p{S}\p{Cf}\uFE00-\uFE0F]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }

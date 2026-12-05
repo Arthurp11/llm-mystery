@@ -112,6 +112,20 @@ describe('InterrogateSuspect', () => {
     expect(dialogue.calls).toHaveLength(0);
   });
 
+  it('does NOT call the dialogue for a repeated question', async () => {
+    const { interrogate, dialogue, investigationId } = await started();
+    await interrogate.execute({ investigationId, suspectId: ids.loki, question: 'Onde estava?' });
+
+    const repeated = await interrogate.execute({
+      investigationId,
+      suspectId: ids.loki,
+      question: 'onde estava',
+    });
+
+    expect(repeated).toEqual({ ok: false, error: 'REPEATED_QUESTION' });
+    expect(dialogue.calls).toHaveLength(1);
+  });
+
   it('fails for an unknown investigation', async () => {
     const { interrogate } = await started();
     const result = await interrogate.execute({
