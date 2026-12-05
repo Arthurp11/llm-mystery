@@ -1,0 +1,62 @@
+# Ragnarök Files
+
+> Baldr está morto. Odin convoca uma völva para descobrir o culpado antes do Ragnarök.
+
+Um jogo de mistério com mitologia nórdica em que os suspeitos são **agentes de LLM**. Você os interroga em texto livre, cada um sabe apenas o que seu personagem saberia, e um **LLM-as-a-judge** avalia a sua acusação final.
+
+Projeto de estudo e portfólio em engenharia de IA aplicada. Foi construído com assistência de IA, e as decisões de arquitetura estão documentadas em [`docs/adr`](docs/adr).
+
+## Stack
+
+- **Jogo:** Phaser 4 + Vite + TypeScript
+- **API:** Fastify
+- **IA:** Ollama (local) com adapter para a Claude API, RAG, pgvector, MCP e LLM-as-a-judge
+- **Arquitetura:** monorepo (pnpm + Turborepo), Clean Architecture, SOLID
+
+## Estrutura
+
+```
+apps/
+  game/          Phaser (apresentação)
+  api/           Fastify (composition root, HTTP/SSE)
+packages/
+  domain/        regras puras do jogo
+  application/   casos de uso + ports
+  contracts/     schemas zod compartilhados
+docs/
+  CONCEITOS.md   guia de todos os conceitos usados
+  adr/           decisões de arquitetura
+```
+
+## Rodando localmente
+
+Requisitos: Node 24+, Docker.
+
+```bash
+corepack enable pnpm
+pnpm install
+cp .env.example .env
+pnpm db:up                         # Postgres + pgvector na porta 5433
+pnpm dev                           # API em :3333 e jogo em :5173
+```
+
+Abra http://localhost:5173.
+
+## Qualidade
+
+```bash
+pnpm lint && pnpm typecheck && pnpm test && pnpm build
+```
+
+## Roadmap
+
+- [x] Fase 0: fundação do monorepo
+- [ ] Fase 1: domínio + Clean Architecture
+- [ ] Fase 2: jogo Phaser com LLM falso
+- [ ] Fase 3: LLM local (Ollama), structured output, streaming
+- [ ] Fase 4: embeddings, pgvector, RAG
+- [ ] Fase 5: agentes, tool calling, memória
+- [ ] Fase 6: servidor MCP
+- [ ] Fase 7: LLM-as-a-judge + evals
+- [ ] Fase 8: guardrails + observabilidade
+- [ ] Fase 9: polimento

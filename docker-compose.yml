@@ -1,0 +1,23 @@
+services:
+  postgres:
+    # Imagem oficial do Postgres já com a extensão pgvector compilada.
+    image: pgvector/pgvector:pg17
+    container_name: mystery-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-mystery}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mystery}
+      POSTGRES_DB: ${POSTGRES_DB:-mystery}
+    ports:
+      - '${POSTGRES_PORT:-5433}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Scripts nesta pasta rodam UMA vez, quando o volume é criado.
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-mystery} -d ${POSTGRES_DB:-mystery}']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
