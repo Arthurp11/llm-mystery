@@ -13,3 +13,4 @@ export * from './npc-defaults.js';
 export * from './llm-suspect-dialogue.js';
 export * from './chained-suspect-dialogue.js';
 export * from './prompts/chained/index.js';
+export * from './rag/index.js';

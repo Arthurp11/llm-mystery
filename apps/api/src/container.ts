@@ -9,6 +9,7 @@ import { ChainedSuspectDialogue } from '@mystery/ai';
 import {
   ALL_CASES,
   ALL_SCRIPTS,
+  FailSoftKnowledgeBase,
   FallbackSuspectDialogue,
   InMemoryInvestigationRepository,
   InMemoryMysteryCaseRepository,
@@ -17,6 +18,7 @@ import {
   UuidIdGenerator,
 } from '@mystery/infrastructure';
 import type { Config } from './config.js';
+import { createKnowledgeBase } from './knowledge.js';
 
 /** Os casos de uso prontos para as rotas usarem. */
 export interface Container {
@@ -24,6 +26,8 @@ export interface Container {
   interrogateSuspect: InterrogateSuspect;
   examineClue: ExamineClue;
   makeAccusation: MakeAccusation;
+  /** Libera recursos (conexões com o banco). O servidor chama ao desligar. */
+  close(): Promise<void>;
 }
 
 /**
@@ -36,7 +40,8 @@ export interface Container {
  * Sem `config` (ex.: nos testes), usa só o roteiro: rápido e previsível.
  */
 export function createContainer(config?: DialogueConfig): Container {
-  return createContainerWith(createDialogue(config));
+  const { dialogue, close } = createDialogue(config);
+  return { ...createContainerWith(dialogue), close };
 }
 
 /** Monta o container com um diálogo já escolhido (os testes usam para plugar um dublê). */
@@ -52,27 +57,52 @@ export function createContainerWith(dialogue: SuspectDialogue): Container {
     interrogateSuspect: new InterrogateSuspect({ cases, investigations, dialogue }),
     examineClue: new ExamineClue({ cases, investigations }),
     makeAccusation: new MakeAccusation({ cases, investigations }),
+    close: async () => {},
   };
 }
 
 type DialogueConfig = Pick<
   Config,
-  'DIALOGUE' | 'OLLAMA_BASE_URL' | 'OLLAMA_MODEL' | 'LLM_TIMEOUT_MS'
+  | 'DIALOGUE'
+  | 'OLLAMA_BASE_URL'
+  | 'OLLAMA_MODEL'
+  | 'LLM_TIMEOUT_MS'
+  | 'RAG'
+  | 'EMBEDDING_MODEL'
+  | 'DATABASE_URL'
 >;
 
-/** LLM com o roteiro como plano B, ou só o roteiro. */
-function createDialogue(config?: DialogueConfig): SuspectDialogue {
+/** LLM (com a memória dos suspeitos e o roteiro como plano B), ou só o roteiro. */
+function createDialogue(config?: DialogueConfig): {
+  dialogue: SuspectDialogue;
+  close: () => Promise<void>;
+} {
   const scripted = new ScriptedSuspectDialogue(ALL_SCRIPTS);
-  if (!config || config.DIALOGUE === 'scripted') return scripted;
+  if (!config || config.DIALOGUE === 'scripted') {
+    return { dialogue: scripted, close: async () => {} };
+  }
 
   const llm = new OllamaClient({
     baseUrl: config.OLLAMA_BASE_URL,
     model: config.OLLAMA_MODEL,
     timeoutMs: config.LLM_TIMEOUT_MS,
   });
-  return new FallbackSuspectDialogue(new ChainedSuspectDialogue(llm), scripted, {
-    // O mesmo limite vale para cada chamada (no OllamaClient) e para a cadeia inteira.
-    timeoutMs: config.LLM_TIMEOUT_MS,
-    onFallback: (error) => console.warn('[diálogo] LLM falhou, usando o roteiro:', error),
-  });
+  const rag = config.RAG === 'on' ? createKnowledgeBase(config) : undefined;
+  // A memória é opcional: banco ou embedder fora = suspeito sem lembranças, não sem resposta.
+  const knowledge =
+    rag &&
+    new FailSoftKnowledgeBase(rag.knowledge, (error) =>
+      console.warn('[conhecimento] busca falhou, respondendo sem lembranças:', error),
+    );
+
+  const dialogue = new FallbackSuspectDialogue(
+    new ChainedSuspectDialogue(llm, { knowledge }),
+    scripted,
+    {
+      // O mesmo limite vale para cada chamada (no OllamaClient) e para a cadeia inteira.
+      timeoutMs: config.LLM_TIMEOUT_MS,
+      onFallback: (error) => console.warn('[diálogo] LLM falhou, usando o roteiro:', error),
+    },
+  );
+  return { dialogue, close: async () => rag?.db.end() };
 }

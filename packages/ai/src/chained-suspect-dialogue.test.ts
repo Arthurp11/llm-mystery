@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { CancelSignal, SuspectDialogueInput } from '@mystery/application';
+import type {
+  CancelSignal,
+  KnowledgeBase,
+  KnowledgeQuery,
+  KnowledgeSnippet,
+  SuspectDialogueInput,
+} from '@mystery/application';
 import { buildCase, ids } from '@mystery/domain/testing';
 import { ChainedSuspectDialogue } from './chained-suspect-dialogue.js';
 import { CLASSIFIER_MAX_TOKENS, SPEECH_MAX_TOKENS } from './npc-defaults.js';
-import { revealPromptV1 } from './prompts/chained/index.js';
+import { revealPromptV1, speechPromptV1 } from './prompts/chained/index.js';
 import { FakeLlmClient } from './testing/fake-llm-client.js';
 
 const mysteryCase = buildCase();
@@ -115,5 +121,91 @@ describe('ChainedSuspectDialogue', () => {
       input(),
     );
     expect(reply.revealedClueId).toBeNull();
+  });
+
+  describe('with a knowledge base (RAG)', () => {
+    const memory: KnowledgeSnippet = {
+      id: 'norse/hodr#0',
+      title: 'O mundo de Höðr — Como Höðr percebe Asgard',
+      content: 'Reconhece cada deus pelos passos.',
+      source: 'Criado para o jogo',
+      score: 1,
+    };
+    const remembering = (found: KnowledgeSnippet[] = [memory]) => {
+      const queries: KnowledgeQuery[] = [];
+      const kb: KnowledgeBase = {
+        search: async (q) => {
+          queries.push(q);
+          return found;
+        },
+      };
+      return { kb, queries };
+    };
+    const speechPrompt = (llm: FakeLlmClient) => llm.requests.at(-1)!.messages[0]!.content;
+
+    it('searches the memory of THIS suspect, for this case and question', async () => {
+      const { kb, queries } = remembering();
+      await new ChainedSuspectDialogue(new FakeLlmClient([reveals, speech]), {
+        knowledge: kb,
+        knowledgeLimit: 2,
+      }).respond(input());
+      expect(queries).toEqual([
+        { caseId: mysteryCase.id, suspectId: hodr.id, question: 'Quem guiou sua mão?', limit: 2 },
+      ]);
+    });
+
+    it('puts the memories in the speech prompt, before the rules and the task', async () => {
+      const llm = new FakeLlmClient([reveals, speech]);
+      await new ChainedSuspectDialogue(llm, { knowledge: remembering().kb }).respond(input());
+      const system = speechPrompt(llm);
+      const at = system.indexOf('- Como Höðr percebe Asgard: Reconhece cada deus pelos passos.');
+      expect(at).toBeGreaterThan(system.indexOf('O QUE VOCÊ SABE'));
+      expect(at).toBeLessThan(system.indexOf('COMO RESPONDER'));
+      expect(system).not.toContain('Criado para o jogo'); // lembrança, não citação
+    });
+
+    it('never gives memories to the classifier (only the clue decides what is revealed)', async () => {
+      const llm = new FakeLlmClient([reveals, speech]);
+      await new ChainedSuspectDialogue(llm, { knowledge: remembering().kb }).respond(input());
+      expect(llm.requests[0]!.messages.map((m) => m.content).join()).not.toContain(memory.content);
+    });
+
+    it('leaves the block out when nothing was found (or there is no memory)', async () => {
+      const llm = new FakeLlmClient([reveals, speech, reveals, speech]);
+      await new ChainedSuspectDialogue(llm, { knowledge: remembering([]).kb }).respond(input());
+      expect(speechPrompt(llm)).not.toContain('O QUE VOCÊ SABE');
+      await new ChainedSuspectDialogue(llm).respond(input());
+      expect(speechPrompt(llm)).not.toContain('O QUE VOCÊ SABE');
+    });
+
+    it('classifies and remembers AT THE SAME TIME (latency = the slower, not the sum)', async () => {
+      const events: string[] = [];
+      let releaseSearch!: () => void;
+      const kb: KnowledgeBase = {
+        search: () =>
+          new Promise((resolve) => {
+            events.push('busca começou');
+            releaseSearch = () => resolve([memory]);
+          }),
+      };
+      const llm = new FakeLlmClient([reveals, speech]);
+      const classify = llm.generateObject.bind(llm);
+      llm.generateObject = (request) => {
+        events.push(llm.requests.length === 0 ? 'classificação começou' : 'fala começou');
+        if (llm.requests.length === 0) void Promise.resolve().then(() => releaseSearch());
+        return classify(request);
+      };
+      await new ChainedSuspectDialogue(llm, { knowledge: kb }).respond(input());
+      expect(events).toEqual(['classificação começou', 'busca começou', 'fala começou']);
+    });
+
+    it('an older speech version ignores the memory (to compare with and without)', async () => {
+      const llm = new FakeLlmClient([reveals, speech]);
+      await new ChainedSuspectDialogue(llm, {
+        knowledge: remembering().kb,
+        speech: speechPromptV1,
+      }).respond(input());
+      expect(speechPrompt(llm)).not.toContain(memory.content);
+    });
   });
 });

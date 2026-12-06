@@ -6,6 +6,7 @@ export { GAME_TITLE } from '@mystery/domain';
 export type * from './ports/repositories.js';
 export type * from './ports/suspect-dialogue.js';
 export type * from './ports/cancel-signal.js';
+export type * from './ports/knowledge-base.js';
 export type * from './ports/id-generator.js';
 export type * from './errors.js';
 export * from './views.js';

@@ -14,6 +14,7 @@
     "@mystery/ai": "workspace:*",
     "@mystery/application": "workspace:*",
     "@mystery/domain": "workspace:*",
+    "postgres": "^4.2.0",
     "zod": "^4.6.7"
   }
 }

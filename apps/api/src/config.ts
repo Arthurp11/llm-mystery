@@ -21,6 +21,20 @@ const ConfigSchema = z.object({
     emptyAsUndefined,
     z.coerce.number().int().positive().default(60_000),
   ),
+
+  // RAG (Fase 4): os suspeitos consultam a base de conhecimento antes de falar.
+  RAG: z.preprocess(emptyAsUndefined, z.enum(['on', 'off']).default('on')),
+  // Modelo de EMBEDDINGS (Fase 4). Trocar de modelo exige reingerir (pnpm ingest).
+  EMBEDDING_MODEL: z.preprocess(
+    emptyAsUndefined,
+    z.string().min(1).default('qwen3-embedding:0.6b'),
+  ),
+
+  // Postgres + pgvector (Fase 4). O padrão é o do docker-compose.yml.
+  DATABASE_URL: z.preprocess(
+    emptyAsUndefined,
+    z.url().default('postgres://mystery:mystery@localhost:5433/mystery'),
+  ),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

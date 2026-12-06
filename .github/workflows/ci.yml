@@ -8,6 +8,20 @@ on:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    # Postgres + pgvector de verdade para os testes de integração (Fase 4).
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: mystery
+          POSTGRES_PASSWORD: mystery
+          POSTGRES_DB: mystery
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mystery" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://mystery:mystery@localhost:5432/mystery
     steps:
       - uses: actions/checkout@v4
 
@@ -20,6 +34,8 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      # O init.sql do docker compose não roda aqui: habilitamos a extensão à mão.
+      - run: psql "$TEST_DATABASE_URL" -c "CREATE EXTENSION IF NOT EXISTS vector"
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm arch

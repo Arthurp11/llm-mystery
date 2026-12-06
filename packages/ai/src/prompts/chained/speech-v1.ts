@@ -3,6 +3,7 @@ import type { SuspectDialogueInput } from '@mystery/application';
 import type { Clue } from '@mystery/domain';
 import type { LlmMessage } from '../../llm-client.js';
 import { EMOTIONS } from '../../suspect-reply.js';
+import type { SpeechPrompt } from './speech-prompt.js';
 
 /**
  * PASSO 2 da cadeia: ATUAR. O que contar já foi decidido no passo 1.
@@ -79,3 +80,9 @@ export function buildSpeechMessages(
     { role: 'user', content: input.question },
   ];
 }
+
+/** A v1 não usa a base de conhecimento (é anterior ao RAG). */
+export const speechPromptV1: SpeechPrompt = {
+  version: SPEECH_PROMPT_VERSION,
+  buildMessages: (input, clue, historyWindow) => buildSpeechMessages(input, clue, historyWindow),
+};

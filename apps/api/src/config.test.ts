@@ -8,6 +8,9 @@ const DEFAULTS = {
   OLLAMA_BASE_URL: 'http://localhost:11434',
   OLLAMA_MODEL: 'qwen3:8b',
   LLM_TIMEOUT_MS: 60_000,
+  RAG: 'on',
+  EMBEDDING_MODEL: 'qwen3-embedding:0.6b',
+  DATABASE_URL: 'postgres://mystery:mystery@localhost:5433/mystery',
 };
 
 describe('loadConfig', () => {

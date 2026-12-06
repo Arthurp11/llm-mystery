@@ -10,19 +10,25 @@
  *   TEMPERATURE=0 pnpm --filter @mystery/api ask loki "Foi você?"
  *   PROMPT=suspect-v3 pnpm --filter @mystery/api ask heimdall "Onde você estava?"   (chamada única, antiga)
  *   SAMPLING=off pnpm --filter @mystery/api ask loki "Foi você?"   (sem top_p/top_k/presence_penalty)
+ *
+ * Memória (RAG, Fase 4): ligada por padrão; mostra as lembranças que a busca trouxe.
+ *   RAG=off pnpm ask tyr "Como você perdeu a mão?"              (sem memória, para comparar)
+ *   SPEECH=speech-v1 pnpm ask tyr "Como você perdeu a mão?"     (fala antiga, sem o bloco)
  */
 import { existsSync } from 'node:fs';
-import type { SuspectDialogue } from '@mystery/application';
+import type { KnowledgeBase, SuspectDialogue } from '@mystery/application';
 import {
   ChainedSuspectDialogue,
   LlmSuspectDialogue,
   DEFAULT_REVEAL_PROMPT,
-  SPEECH_PROMPT_VERSION,
+  DEFAULT_SPEECH_PROMPT,
+  SPEECH_PROMPTS,
   SUSPECT_PROMPTS,
 } from '@mystery/ai';
 import { SuspectId, type Interrogation } from '@mystery/domain';
 import { deathOfBaldr, OllamaClient } from '@mystery/infrastructure';
 import { loadConfig } from '../config.js';
+import { createKnowledgeBase } from '../knowledge.js';
 
 const rootEnv = new URL('../../../../.env', import.meta.url);
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
@@ -36,6 +42,7 @@ if (!suspect || questions.length === 0) {
   process.exit(1);
 }
 
+const closers: (() => Promise<void>)[] = [];
 const temperature = process.env.TEMPERATURE ? Number(process.env.TEMPERATURE) : undefined;
 const sampling = process.env.SAMPLING === 'off' ? {} : undefined;
 const llm = new OllamaClient({
@@ -56,14 +63,41 @@ if (process.env.PROMPT) {
   dialogue = new LlmSuspectDialogue(llm, { temperature, prompt, sampling });
   version = prompt.version;
 } else {
-  dialogue = new ChainedSuspectDialogue(llm, { temperature, sampling });
-  version = `${DEFAULT_REVEAL_PROMPT.version} + ${SPEECH_PROMPT_VERSION}`;
+  const speech = process.env.SPEECH ? SPEECH_PROMPTS[process.env.SPEECH] : DEFAULT_SPEECH_PROMPT;
+  if (!speech) {
+    console.error(`Fala desconhecida. Versões: ${Object.keys(SPEECH_PROMPTS).join(', ')}`);
+    process.exit(1);
+  }
+  dialogue = new ChainedSuspectDialogue(llm, {
+    temperature,
+    sampling,
+    speech,
+    knowledge: rememberer(),
+  });
+  version = `${DEFAULT_REVEAL_PROMPT.version} + ${speech.version}${config.RAG === 'on' ? ' + RAG' : ''}`;
+}
+
+/** A busca de verdade, embrulhada para MOSTRAR o que ela trouxe (outro decorator). */
+function rememberer(): KnowledgeBase | undefined {
+  if (config.RAG === 'off') return undefined;
+  const { db, knowledge } = createKnowledgeBase(config);
+  closers.push(() => db.end());
+  return {
+    async search(query) {
+      const found = await knowledge.search(query);
+      console.log(
+        `  [lembranças: ${found.map((k) => k.title.split(' — ').at(-1)).join(' | ') || 'nenhuma'}]`,
+      );
+      return found;
+    },
+  };
 }
 
 const history: Interrogation[] = [];
 const revealed: string[] = [];
 const started = performance.now();
 for (const question of questions) {
+  console.log(`\nVocê: ${question}`);
   const reply = await dialogue.respond({
     caseId: deathOfBaldr.id,
     briefing: {
@@ -78,7 +112,6 @@ for (const question of questions) {
   });
   history.push({ suspectId: suspect.id, question, answer: reply.answer });
   if (reply.revealedClueId) revealed.push(reply.revealedClueId);
-  console.log(`\nVocê: ${question}`);
   console.log(`${suspect.name} (${reply.emotion}): ${reply.answer}`);
   if (reply.revealedClueId) console.log(`  [pista revelada: ${reply.revealedClueId}]`);
 }
@@ -88,3 +121,5 @@ console.log(`\npistas reveladas: ${revealed.join(', ') || 'nenhuma'}`);
 console.log(
   `modelo: ${config.OLLAMA_MODEL} | prompt: ${version} | amostragem: ${process.env.SAMPLING === 'off' ? 'padrão do Ollama' : 'NPC_SAMPLING'} | ${seconds}s`,
 );
+
+await Promise.all(closers.map((close) => close()));

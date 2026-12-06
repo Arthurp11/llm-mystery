@@ -30,5 +30,8 @@ export function buildApp(container: Container = createContainer()): FastifyInsta
     { prefix: '/api' },
   );
 
+  // Ao desligar (app.close()), fecha também as conexões do container (ex.: Postgres).
+  app.addHook('onClose', () => container.close());
+
   return app;
 }

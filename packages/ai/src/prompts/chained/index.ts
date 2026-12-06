@@ -2,8 +2,13 @@ import type { RevealPrompt } from './reveal-prompt.js';
 import { revealPromptV1 } from './reveal-v1.js';
 import { revealPromptV2 } from './reveal-v2.js';
 
+import type { SpeechPrompt } from './speech-prompt.js';
+import { speechPromptV1 } from './speech-v1.js';
+import { speechPromptV2 } from './speech-v2.js';
+
 export type { RevealPrompt } from './reveal-prompt.js';
-export { revealPromptV1, revealPromptV2 };
+export type { SpeechPrompt } from './speech-prompt.js';
+export { revealPromptV1, revealPromptV2, speechPromptV2 };
 export * from './speech-v1.js';
 
 /** Versões publicadas do classificador, por nome. */
@@ -14,3 +19,12 @@ export const REVEAL_PROMPTS: Readonly<Record<string, RevealPrompt>> = {
 
 /** O classificador em uso no jogo. */
 export const DEFAULT_REVEAL_PROMPT: RevealPrompt = revealPromptV2;
+
+/** Versões publicadas do prompt de fala, por nome. */
+export const SPEECH_PROMPTS: Readonly<Record<string, SpeechPrompt>> = {
+  [speechPromptV1.version]: speechPromptV1,
+  [speechPromptV2.version]: speechPromptV2,
+};
+
+/** A fala em uso no jogo (v2 = com a base de conhecimento). */
+export const DEFAULT_SPEECH_PROMPT: SpeechPrompt = speechPromptV2;

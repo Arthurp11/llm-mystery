@@ -22,8 +22,8 @@ apps/
 packages/
   domain/        regras puras do jogo
   application/   casos de uso + ports
-  ai/            prompts versionados, structured output, cadeia de prompts (sem I/O)
-  infrastructure/ adapters (memória, Ollama; Postgres depois) + conteúdo dos casos
+  ai/            prompts versionados, structured output, cadeia de prompts, chunking (sem I/O)
+  infrastructure/ adapters (memória, Ollama, Postgres/pgvector) + casos, lore e migrações
   contracts/     schemas zod compartilhados
 docs/
   CONCEITOS.md   guia de todos os conceitos usados
@@ -55,14 +55,28 @@ As dependências só apontam para dentro. A regra é verificada no CI pelo [depe
 
 ## Rodando localmente
 
-Requisitos: Node 24+, Docker.
+Requisitos: Node 24+, Docker e [Ollama](https://ollama.com).
 
 ```bash
 corepack enable pnpm
 pnpm install
 cp .env.example .env
+ollama pull qwen3:8b               # o modelo dos suspeitos (~5 GB)
+ollama pull qwen3-embedding:0.6b   # o modelo de embeddings (~600 MB)
 pnpm db:up                         # Postgres + pgvector na porta 5433
+pnpm ingest                        # cria as tabelas e indexa a lore
 pnpm dev                           # API em :3333 e jogo em :5173
+```
+
+Sem Ollama, use `DIALOGUE=scripted` no `.env` (roteiro fixo). Sem Postgres, os suspeitos respondem sem a memória.
+
+Ferramentas de IA no terminal:
+
+```bash
+pnpm ask tyr "Como você perdeu a mão?"   # conversa com um suspeito (mostra as lembranças)
+pnpm kb:search freya "Quem roubou o colar?" # o que a busca devolve para um suspeito
+pnpm eval:reveal                         # acurácia do classificador de pistas
+pnpm eval:retrieval                      # qualidade da busca (hit@k, MRR)
 ```
 
 Abra http://localhost:5173.
@@ -71,6 +85,7 @@ Abra http://localhost:5173.
 
 ```bash
 pnpm lint && pnpm arch && pnpm typecheck && pnpm test && pnpm build
+pnpm test:db                       # testes de integração no Postgres (schema descartável)
 ```
 
 ## Roadmap
@@ -78,8 +93,8 @@ pnpm lint && pnpm arch && pnpm typecheck && pnpm test && pnpm build
 - [x] Fase 0: fundação do monorepo
 - [x] Fase 1: domínio + Clean Architecture
 - [x] Fase 2: jogo Phaser jogável (pixel art, WASD) com diálogo roteirizado
-- [ ] Fase 3: LLM local (Ollama), structured output, streaming
-- [ ] Fase 4: embeddings, pgvector, RAG
+- [x] Fase 3: LLM local (Ollama), structured output, streaming
+- [x] Fase 4: embeddings, pgvector, RAG (busca híbrida com permissão por suspeito)
 - [ ] Fase 5: agentes, tool calling, memória
 - [ ] Fase 6: servidor MCP
 - [ ] Fase 7: LLM-as-a-judge + evals

@@ -79,7 +79,7 @@ Documento curto registrando uma decisão e o motivo dela. Fica em `docs/adr/`.
 ## 4. IA aplicada
 
 **Embedding**
-Texto vira um vetor de cerca de 768 números que representa o _significado_. Frases com sentido parecido geram vetores próximos.
+Texto vira um vetor de números (1024, no `qwen3-embedding:0.6b`) que representa o _significado_. Frases com sentido parecido geram vetores próximos.
 
 **Similaridade de cosseno**
 Mede o ângulo entre dois vetores. No pgvector, `<=>` retorna a _distância_ de cosseno (0 = idênticos).
@@ -104,7 +104,7 @@ pergunta → embedding → pgvector (top-k) → prompt com os trechos → LLM �
 Vetorial (significado) + full-text (nomes exatos como "Mjölnir").
 
 **Filtro por metadados**
-Cada trecho tem `conhecidoPor: [...]`. Assim o Loki só recupera o que o Loki sabe. É o mesmo padrão do RAG com permissões em empresas.
+Cada trecho tem `public` e `known_by: [...]`. Assim o Loki só recupera o que o Loki sabe. É o mesmo padrão do RAG com permissões em empresas.
 
 **Tool calling**
 O LLM pede para executar uma função (ex.: `consultarMemoria`). O código executa e devolve o resultado.
@@ -278,3 +278,51 @@ Ollama --NDJSON--> OllamaClient --JSON parcial--> ChainedSuspectDialogue --peda�
 | **Prévia x resultado**: os pedaços são prévia; o evento `done` traz o texto que vale  | `InterrogateStreamEventSchema` em `contracts`             |
 
 **Por que o streaming é opcional no port?** Nem todo adapter consegue (o roteiro responde de uma vez) e nem todo cliente quer (os testes e, na Fase 6, o servidor MCP). Um callback opcional atende os dois casos sem criar um segundo port.
+
+## 8. Fase 4: a memória dos suspeitos (RAG)
+
+```
+pergunta ─┬─> classificador de pistas (LLM, temperatura 0) ─────────────┐
+          └─> embedding da pergunta ─> Postgres: permissão no WHERE      │  (em paralelo)
+                 ├─ busca por vetor (significado)  ┐                     │
+                 └─ busca por palavras (full-text) ┴─ RRF ─> 3 trechos ──┤
+                                                                         v
+                                        fala (speech-v2: "O QUE VOCÊ SABE") ─> resposta
+```
+
+| Conceito                                                                               | Onde ver no código                                                    |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| **Port `KnowledgeBase`**: "o que este suspeito sabe?", na língua do jogo               | `application/src/ports/knowledge-base.ts`                             |
+| **Port `Embedder`**, com pergunta × documento (embedding **assimétrico**)              | `ai/src/rag/embedder.ts`, `infrastructure/src/llm/ollama-embedder.ts` |
+| **Chunking por estrutura**: cada seção `##` é um assunto; seções longas, por parágrafo | `ai/src/rag/knowledge-document.ts`                                    |
+| **Lore como dados**: markdown com fonte e permissão no cabeçalho                       | `infrastructure/src/content/norse/lore/*.md`                          |
+| **Migrações versionadas** (cada arquivo roda uma vez, numa transação)                  | `infrastructure/migrations/`, `persistence/postgres/migrate.ts`       |
+| **pgvector**: tipo `vector(1024)`, distância `<=>`, índice **HNSW**                    | `001_knowledge_chunks.sql`                                            |
+| **Full-text em português** sem acentos (`unaccent` + radicais)                         | `002_unaccent_search.sql`                                             |
+| **Busca híbrida com RRF** e **filtro de permissão no SQL**                             | `infrastructure/src/knowledge/pg-knowledge-base.ts`                   |
+| **Ingestão idempotente** (hash: só recalcula o que mudou)                              | `infrastructure/src/knowledge/ingest.ts`, `pnpm ingest`               |
+| **Eval de recuperação** (hit@k, MRR) comparando configurações                          | `lore.retrieval-eval.ts`, `pnpm eval:retrieval`                       |
+| **Busca e classificação em paralelo** (`Promise.all`)                                  | `ai/src/chained-suspect-dialogue.ts`                                  |
+| **Degradação graciosa**: sem banco, o suspeito responde sem lembranças                 | `infrastructure/src/knowledge/fail-soft-knowledge-base.ts`            |
+| **Testes de integração** num schema descartável do Postgres real (e no CI)             | `persistence/postgres/test-database.ts`, `pnpm test:db`               |
+| **Trava contra spoilers**: a lore não pode contar o crime                              | `infrastructure/src/content/lore.test.ts`                             |
+
+**O RAG não pode furar o controle de pistas.** Na Fase 3, só o classificador decide quando uma pista é revelada. Se uma ficha de lore dissesse "o visco não jurou", a busca entregaria a pista ao suspeito sem o jogador ter feito a pergunta certa. Por isso as fichas trazem o **mundo** (deuses, lugares, objetos) e nunca os **fatos do crime**, e um teste garante isso. Pelo mesmo motivo, as lembranças vão só para o prompt da fala, nunca para o classificador.
+
+**Permissão no `WHERE`, não no prompt.** "Não conte o que você não sabe" é um pedido que o modelo pode desobedecer. Já um trecho que não passou no filtro do SQL nunca chega ao modelo. É o mesmo princípio do segredo fora do prompt (Fase 3), e o mesmo padrão do RAG com permissões em empresas: cada usuário só recupera os documentos que pode ler.
+
+**Por que híbrida? Medimos.** O eval (48 perguntas rotuladas) comparou três configurações:
+
+| Configuração         | hit@1 | hit@3 | MRR  |
+| -------------------- | ----- | ----- | ---- |
+| vetor, sem instrução | 69%   | 88%   | 0.78 |
+| vetor, com instrução | 73%   | 92%   | 0.83 |
+| **híbrida (RRF)**    | 79%   | 98%   | 0.89 |
+
+A primeira versão do eval (36 perguntas) **não** mostrava vantagem da híbrida: os nomes "raros" eram famosos (Yggdrasil, Sleipnir), e o modelo de embeddings já os conhecia. A diferença apareceu com nomes **obscuros** (Heiðrún, Óðr, Hliðskjálf): 12/12 na híbrida contra 9/12 no vetor. Lição: um eval só mede o que o dataset cobre.
+
+**RRF (Reciprocal Rank Fusion).** Cada trecho soma `1 / (60 + posição)` em cada lista onde aparece. Usa só a posição, porque a nota do vetor (cosseno) e a do texto (`ts_rank`) estão em escalas incomparáveis. Quem aparece bem nas duas listas sobe; quem aparece numa só ainda pontua.
+
+**HNSW com 26 linhas.** O índice existe, mas o `EXPLAIN` mostra `Seq Scan`: o Postgres acerta ao preferir ler a tabela inteira, mais barato nesse tamanho. O índice passa a compensar com milhares de linhas. Ele é aproximado: troca um pouco de recall por velocidade.
+
+**O que NÃO mudou:** o domínio e os casos de uso. A memória entrou como uma opção do adapter de diálogo (`ChainedSuspectDialogue`), plugada no composition root.
