@@ -12,6 +12,12 @@ export interface Suspect {
   readonly role: string;
   /** Como fala e se comporta. Vira parte do system prompt na Fase 3. */
   readonly personality: string;
+  /**
+   * A versão que conta em público: o que afirma e como se defende quando pressionado.
+   * Dá ao LLM algo concreto para dizer NO LUGAR do segredo (sem isso, o modelo
+   * fica rondando a verdade e acaba insinuando). Pode ser mentira, de propósito.
+   */
+  readonly coverStory: string;
   /** O que esconde. NUNCA deve ser enviado ao jogador. */
   readonly secret: string;
 }

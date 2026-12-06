@@ -18,13 +18,17 @@ const ctx = new GameContext(new ApiClient('/api'), new GameUi(uiRoot));
 new Game({
   type: AUTO, // WebGL se disponível, senão Canvas
   parent: 'game',
-  // Resolução "real" de pixel art (20 x 12 tiles), ampliada 3x na tela.
-  width: 320,
-  height: 192,
-  zoom: 3,
+  // Canvas na resolução da TELA (960x576). O zoom 3x fica na câmera (HallScene),
+  // não aqui: assim o boneco anda em passos de 1/3 de pixel da arte, liso,
+  // em vez de "pular" 1 pixel inteiro (3px na tela) de vez em quando.
+  width: 960,
+  height: 576,
   pixelArt: true, // sem suavização: pixels nítidos
   roundPixels: true,
   backgroundColor: '#0b0f1a',
-  physics: { default: 'arcade', arcade: { debug: false } },
+  // fixedStep: false = a física avança junto com cada quadro desenhado.
+  // Com passo fixo de 60 Hz numa tela de 120 Hz, alguns quadros não andam
+  // e outros andam dobrado: é o "engasgo" (judder).
+  physics: { default: 'arcade', arcade: { debug: false, fixedStep: false } },
   scene: [new BootScene(ctx), new HallScene(ctx)],
 });

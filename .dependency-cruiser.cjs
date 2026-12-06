@@ -2,7 +2,7 @@
  * Regras de arquitetura verificadas automaticamente (pnpm arch).
  * Se alguém quebrar a regra de dependência da Clean Architecture, o CI falha.
  *
- *   domain  ←  application  ←  infrastructure  ←  apps
+ *   domain  ←  application  ←  ai  ←  infrastructure  ←  apps
  */
 const notTests = '\\.test\\.ts$|/testing/';
 
@@ -25,6 +25,24 @@ module.exports = {
       to: { pathNot: '^packages/(application|domain)/src' },
     },
     {
+      name: 'ai-does-no-io',
+      comment:
+        'O pacote ai (prompts, schemas, adapters de LLM) não faz I/O nem conhece a infraestrutura: ' +
+        'fala com o modelo só pelo port LlmClient. Assim tudo nele é testável sem rede.',
+      severity: 'error',
+      from: { path: '^packages/ai/src', pathNot: notTests },
+      to: {
+        path: '^packages/(infrastructure|contracts)/',
+      },
+    },
+    {
+      name: 'ai-uses-no-node-builtins',
+      comment: 'Sem node:fs, node:http etc. no pacote ai: I/O mora na infraestrutura.',
+      severity: 'error',
+      from: { path: '^packages/ai/src' },
+      to: { dependencyTypes: ['core'] },
+    },
+    {
       name: 'packages-never-import-apps',
       comment: 'Bibliotecas não podem depender de apps (a seta só aponta para dentro).',
       severity: 'error',
@@ -36,7 +54,7 @@ module.exports = {
       comment: 'O jogo (navegador) fala com a API por HTTP; só pode importar os contratos.',
       severity: 'error',
       from: { path: '^apps/game/src' },
-      to: { path: '^packages/(domain|application|infrastructure)/' },
+      to: { path: '^packages/(domain|application|ai|infrastructure)/' },
     },
     {
       name: 'no-circular',

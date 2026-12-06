@@ -64,17 +64,17 @@ Documento curto registrando uma decisão e o motivo dela. Fica em `docs/adr/`.
 
 ## 3. LLM
 
-| Conceito               | Explicação                                                                                             |
-| ---------------------- | ------------------------------------------------------------------------------------------------------ |
-| **LLM**                | Modelo que prevê o próximo pedaço de texto. Gera texto plausível, não necessariamente verdadeiro.      |
-| **Token**              | Unidade de texto do modelo (~¾ de palavra). Custo, latência e limites são medidos em tokens.           |
-| **Janela de contexto** | Quanto texto o modelo "vê" de uma vez. Por ser limitada, motiva o RAG e a memória resumida.            |
-| **Temperatura**        | Aleatoriedade da geração. Alta para o Loki imprevisível, baixa para o juiz consistente.                |
-| **System prompt**      | Instrução de bastidor que define personagem, conhecimento e segredos. Versionado como código.          |
-| **Structured output**  | O modelo devolve JSON (`{fala, emocao, pistaRevelada}`), validado com zod, com retry se vier inválido. |
-| **Streaming (SSE)**    | Tokens chegam aos poucos e a fala aparece "sendo digitada".                                            |
-| **Ollama**             | Roda LLMs abertos localmente com uma API HTTP em `localhost:11434`.                                    |
-| **Quantização (Q4)**   | Comprime o modelo reduzindo a precisão numérica. Um 8B cai de ~16 GB para ~5 GB.                       |
+| Conceito               | Explicação                                                                                                     |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
+| **LLM**                | Modelo que prevê o próximo pedaço de texto. Gera texto plausível, não necessariamente verdadeiro.              |
+| **Token**              | Unidade de texto do modelo (~¾ de palavra). Custo, latência e limites são medidos em tokens.                   |
+| **Janela de contexto** | Quanto texto o modelo "vê" de uma vez. Por ser limitada, motiva o RAG e a memória resumida.                    |
+| **Temperatura**        | Aleatoriedade da geração. Alta para o Loki imprevisível, baixa para o juiz consistente.                        |
+| **System prompt**      | Instrução de bastidor que define personagem, conhecimento e segredos. Versionado como código.                  |
+| **Structured output**  | O modelo devolve JSON (`{fala, emocao, pistaRevelada}`), validado com zod. Se vier inválido, o roteiro assume. |
+| **Streaming (SSE)**    | Tokens chegam aos poucos e a fala aparece "sendo digitada".                                                    |
+| **Ollama**             | Roda LLMs abertos localmente com uma API HTTP em `localhost:11434`.                                            |
+| **Quantização (Q4)**   | Comprime o modelo reduzindo a precisão numérica. Um 8B cai de ~16 GB para ~5 GB.                               |
 
 ## 4. IA aplicada
 
@@ -228,3 +228,53 @@ Phaser exibe a fala + emoção
 | **Testes de conteúdo** (quadros existem, ninguém preso dentro de uma estrutura) | `themes/themes.test.ts`                   |
 
 **Por que um pacote CC0 em vez de arte em código?** Ver o [ADR 0004](adr/0004-arte-com-spritesheets-cc0.md). Em resumo: arte bonita é feita à mão. CC0 é domínio público, então podemos versionar as imagens num repositório aberto. E como só o tema mudou, nenhuma regra do jogo foi tocada.
+
+## 7. Fase 3: o LLM local
+
+| Conceito                                                                      | Onde ver no código                                                  |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| **Dois ports**: a língua do jogo (`SuspectDialogue`) e a do LLM (`LlmClient`) | `application/ports/suspect-dialogue.ts`, `ai/src/llm-client.ts`     |
+| **Encadeamento de prompts**: 1º classificar a pista, 2º atuar                 | `packages/ai/src/chained-suspect-dialogue.ts`                       |
+| **Prompts versionados** (cada versão num arquivo, nunca editada depois)       | `packages/ai/src/prompts/` (`suspect-v1..v3`, `chained/`)           |
+| **Structured output** com schema montado por pergunta (só pistas conhecidas)  | `prompts/chained/reveal-v2.ts`, `prompts/chained/speech-v1.ts`      |
+| **Privilégio mínimo**: o segredo não vai ao modelo; vai a versão pública      | `Suspect.coverStory`, teste em `chained-suspect-dialogue.test.ts`   |
+| **Eval com dataset rotulado** (acurácia do classificador)                     | `death-of-baldr.reveal-eval.ts`, `pnpm eval:reveal`                 |
+| **Teto de tokens** (`num_predict`) contra geração em loop                     | `npc-defaults.ts`, `ollama-client.ts`                               |
+| **Decodificação restrita**: o schema vira gramática no Ollama (`format`)      | `packages/infrastructure/src/llm/ollama-client.ts`                  |
+| **Janela de histórico** (só as últimas trocas vão no prompt)                  | `NPC_HISTORY_WINDOW` em `npc-defaults.ts`                           |
+| **Decorator com plano B**: LLM falhou → roteiro                               | `packages/infrastructure/src/dialogue/fallback-suspect-dialogue.ts` |
+| **Configuração por ambiente** (modelo, timeout, modo de diálogo)              | `apps/api/src/config.ts`, `.env.example`                            |
+| **Pacote sem I/O**, garantido por regra de arquitetura                        | `.dependency-cruiser.cjs` (`ai-does-no-io`)                         |
+| **Testar IA sem IA**: dublê do `LlmClient` que confere o prompt enviado       | `packages/ai/src/testing/fake-llm-client.ts`                        |
+
+**Quem decide se a pista vale?** Nunca o modelo. São três barreiras:
+
+1. O schema só aceita ids de pistas que _aquele_ suspeito conhece (o Ollama nem consegue gerar outro).
+2. O zod valida de novo na volta.
+3. O domínio (`Investigation.interrogate`) confere a regra do jogo.
+
+**Por que duas chamadas em vez de uma?** Numa chamada só, o modelo precisava atuar, guardar segredo, decidir a pista e não se repetir ao mesmo tempo, e um modelo de 8B não deu conta. Dividindo a tarefa, cada parte fica simples. Classificar, com temperatura 0 e resposta curta, é o que modelos pequenos fazem melhor. O classificador foi **medido** com um dataset rotulado: de 48% para 93% de acurácia, com zero revelações indevidas. A história completa, com as falas reais, está em [LIMITACOES.md](LIMITACOES.md).
+
+**A ordem dos campos é uma decisão de prompt.** O modelo gera o JSON na ordem do schema, e cada token só "enxerga" os anteriores. Na `suspect-v1`, a fala vinha antes de `pistaRevelada`: às vezes o Heimdall dizia "nunca deixei o posto" e só depois marcava a pista de que deixou. Na `suspect-v2`, a ordem é `pistaRevelada → emocao → fala`, e uma regra exige que a fala conte a pista escolhida. A mesma ideia virou o campo `assunto` antes da decisão no classificador `reveal-v2`. As versões antigas continuam no repositório para comparação (`PROMPT=suspect-v3 pnpm ask ...`).
+
+**Por que `think: false`?** Modelos como o Qwen 3 "raciocinam em voz alta" antes de responder. Isso melhora problemas de lógica, mas para um NPC só aumenta a espera.
+
+**O que NÃO mudou:** o domínio e os casos de uso. Trocar o roteiro pelo LLM foi plugar outro adapter no composition root (`apps/api/src/container.ts`). É a inversão de dependência (DIP) da Fase 1 se pagando.
+
+### Streaming: a fala aparecendo enquanto o modelo gera
+
+```
+Ollama --NDJSON--> OllamaClient --JSON parcial--> ChainedSuspectDialogue --pedaços da fala-->
+  caso de uso --> rota --SSE--> ApiClient --> caixa de diálogo
+```
+
+| Conceito                                                                              | Onde ver no código                                        |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| **NDJSON**: o Ollama manda um JSON por linha, cada um com um pedaço do texto          | `readStream` em `ollama-client.ts`                        |
+| **Buffer de bytes**: um bloco da rede pode cortar uma linha (ou um evento) ao meio    | `readStream` (API) e `sseData` (jogo)                     |
+| **JSON parcial**: ler o campo `fala` de `{"fala":"Eu esta` antes do JSON fechar       | `packages/ai/src/partial-json.ts`                         |
+| **SSE** (`data: ...` + linha em branco), lido com `fetch` porque a pergunta é um POST | `apps/api/src/http/sse.ts`, `ApiClient.interrogateStream` |
+| **Início preguiçoso**: erro antes da 1ª palavra ainda sai com status HTTP certo       | `SseWriter`                                               |
+| **Prévia x resultado**: os pedaços são prévia; o evento `done` traz o texto que vale  | `InterrogateStreamEventSchema` em `contracts`             |
+
+**Por que o streaming é opcional no port?** Nem todo adapter consegue (o roteiro responde de uma vez) e nem todo cliente quer (os testes e, na Fase 6, o servidor MCP). Um callback opcional atende os dois casos sem criar um segundo port.

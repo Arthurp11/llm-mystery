@@ -4,7 +4,13 @@ import { el, typewriter } from './dom.js';
 
 /** Resposta de uma pergunta, já traduzida para a interface. */
 export type AskOutcome =
-  | { ok: true; answer: string; newClue: ClueView | null; remaining: number }
+  | {
+      ok: true;
+      answer: string;
+      emotion: string | null;
+      newClue: ClueView | null;
+      remaining: number;
+    }
   | { ok: false; message: string };
 
 /**
@@ -177,7 +183,8 @@ export class GameUi {
     portrait?: string;
     history: readonly DialogueLine[];
     remaining: number;
-    ask: (question: string) => Promise<AskOutcome>;
+    /** `onDelta` recebe a fala aos pedaços, se a resposta vier em streaming. */
+    ask: (question: string, onDelta: (text: string) => void) => Promise<AskOutcome>;
   }): void {
     const { suspect } = options;
     const log = el('div', { class: 'dialogue-log' });
@@ -196,15 +203,19 @@ export class GameUi {
     const send = this.button('Perguntar', () => void submit());
     const error = el('p', { class: 'error' });
 
-    const addLine = (who: string, text: string, cls: string) => {
+    /** "Loki (ironia): ..." — a emoção (um substantivo, ver EMOTIONS) aparece entre parênteses. */
+    const label = (who: string, emotion: string | null = null) =>
+      emotion ? `${who} (${emotion}): ` : `${who}: `;
+    const addLine = (who: string, text: string, cls: string, emotion: string | null = null) => {
+      const name = el('strong', { text: label(who, emotion) });
       const body = el('span', { text });
-      log.append(el('p', { class: cls }, el('strong', { text: `${who}: ` }), body));
+      log.append(el('p', { class: cls }, name, body));
       log.scrollTop = log.scrollHeight;
-      return body;
+      return { name, body };
     };
     for (const line of options.history) {
       addLine('Você', line.question, 'line-player');
-      addLine(suspect.name, line.answer, 'line-npc');
+      addLine(suspect.name, line.answer, 'line-npc', line.emotion);
     }
     if (options.history.length === 0) {
       log.append(el('p', { class: 'muted', text: `${suspect.name} espera sua pergunta.` }));
@@ -220,14 +231,25 @@ export class GameUi {
       addLine('Você', question, 'line-player');
       const thinking = addLine(suspect.name, '...', 'line-npc');
 
-      const outcome = await options.ask(question);
+      // STREAMING: troca o "..." pela fala assim que o 1º pedaço chega e vai completando.
+      let streamed = false;
+      const outcome = await options.ask(question, (text) => {
+        if (!streamed) thinking.body.textContent = '';
+        streamed = true;
+        thinking.body.textContent += text;
+        log.scrollTop = log.scrollHeight;
+      });
       if (outcome.ok) {
         input.value = '';
         remaining.textContent = `Perguntas restantes: ${outcome.remaining}`;
-        await typewriter(thinking, outcome.answer);
+        thinking.name.textContent = label(suspect.name, outcome.emotion);
+        // O texto final é o que vale (o streaming é prévia: se o LLM falhou no meio,
+        // o roteiro assumiu com outra fala). Sem streaming, mantém o efeito de digitação.
+        if (streamed) thinking.body.textContent = outcome.answer;
+        else await typewriter(thinking.body, outcome.answer);
         if (outcome.newClue) this.toast(`Nova pista: ${outcome.newClue.title}`, 'clue');
       } else {
-        thinking.parentElement?.remove();
+        thinking.body.parentElement?.remove();
         log.lastElementChild?.remove(); // remove a pergunta que não valeu
         error.textContent = outcome.message;
       }

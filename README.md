@@ -22,10 +22,12 @@ apps/
 packages/
   domain/        regras puras do jogo
   application/   casos de uso + ports
-  infrastructure/ adapters (memória hoje; Postgres e LLM depois) + conteúdo dos casos
+  ai/            prompts versionados, structured output, cadeia de prompts (sem I/O)
+  infrastructure/ adapters (memória, Ollama; Postgres depois) + conteúdo dos casos
   contracts/     schemas zod compartilhados
 docs/
   CONCEITOS.md   guia de todos os conceitos usados
+  LIMITACOES.md  limitações do LLM local, com exemplos reais e números medidos
   adr/           decisões de arquitetura
 ```
 

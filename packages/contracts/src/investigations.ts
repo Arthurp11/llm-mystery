@@ -45,12 +45,35 @@ export const InterrogateRequestSchema = z.object({
 });
 export const InterrogateResponseSchema = z.object({
   answer: z.string(),
+  /** Reação do suspeito (ex.: "nervoso"); null quando o diálogo não informa. */
+  emotion: z.string().nullable(),
   newClue: ClueViewSchema.nullable(),
   remainingQuestions: z.number().int().nonnegative(),
 });
 
 export type InterrogateRequest = z.infer<typeof InterrogateRequestSchema>;
 export type InterrogateResponse = z.infer<typeof InterrogateResponseSchema>;
+
+/* ---------- POST /api/investigations/:id/interrogations/stream (SSE) ---------- */
+
+/**
+ * Mesmo pedido da rota acima, mas a resposta chega como SERVER-SENT EVENTS:
+ * várias linhas `data: <json>`, uma por evento, separadas por uma linha em branco.
+ *
+ *   data: {"type":"delta","text":"Eu "}
+ *   data: {"type":"delta","text":"estava..."}
+ *   data: {"type":"done","result":{...InterrogateResponse}}
+ *
+ * Os `delta` são PRÉVIA. O `done` traz a resposta final, que é a que vale
+ * (se o LLM falhou no meio e o roteiro assumiu, o texto final é outro).
+ */
+export const InterrogateStreamEventSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('delta'), text: z.string() }),
+  z.object({ type: z.literal('done'), result: InterrogateResponseSchema }),
+  z.object({ type: z.literal('error'), error: z.string() }),
+]);
+
+export type InterrogateStreamEvent = z.infer<typeof InterrogateStreamEventSchema>;
 
 /* ---------- POST /api/investigations/:id/examinations ---------- */
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CaseId, ClueId, INVESTIGATION_RULES, InvestigationId, SuspectId } from '@mystery/domain';
 import { buildCase, ids } from '@mystery/domain/testing';
+import type { CancelSignal } from '../ports/cancel-signal.js';
 import {
   FakeCaseRepository,
   FakeInvestigationRepository,
@@ -76,6 +77,7 @@ describe('InterrogateSuspect', () => {
       ok: true,
       value: {
         answer: 'Não sei de nada.',
+        emotion: null,
         newClue: null,
         remainingQuestions: INVESTIGATION_RULES.maxInterrogations - 2,
       },
@@ -85,6 +87,64 @@ describe('InterrogateSuspect', () => {
     expect(lastCall.question).toBe('Segunda?');
     expect(lastCall.history.map((h) => h.question)).toEqual(['Primeira?']);
     expect(lastCall.knownClues.map((c) => c.id)).toEqual([ids.lokiTestimony]);
+    // O LLM precisa do contexto do caso para responder em personagem.
+    expect(lastCall.briefing).toEqual({
+      title: 'Caso de teste',
+      victim: 'Baldr',
+      summary: 'Resumo',
+    });
+  });
+
+  it('streams the answer pieces to the caller while the suspect speaks', async () => {
+    const { interrogate, dialogue, investigationId } = await started();
+    dialogue.reply = { answer: 'Eu estava pescando.', revealedClueId: null };
+    const deltas: string[] = [];
+    await interrogate.execute({
+      investigationId,
+      suspectId: ids.loki,
+      question: 'Onde estava?',
+      onAnswerDelta: (d) => deltas.push(d),
+    });
+    expect(deltas).toEqual(['Eu ', 'estava ', 'pescando.']);
+  });
+
+  it('does not spend the question when the caller gives up mid-answer', async () => {
+    const { interrogate, investigationId } = await started();
+    const gaveUp: CancelSignal = {
+      aborted: true,
+      reason: new Error('jogador saiu'),
+      throwIfAborted() {
+        throw this.reason;
+      },
+      addEventListener: () => {},
+    };
+    await expect(
+      interrogate.execute({
+        investigationId,
+        suspectId: ids.loki,
+        question: 'Onde estava?',
+        signal: gaveUp,
+      }),
+    ).rejects.toThrow('jogador saiu');
+
+    // Nada foi registrado: a mesma pergunta ainda vale (não é REPEATED_QUESTION).
+    const again = await interrogate.execute({
+      investigationId,
+      suspectId: ids.loki,
+      question: 'Onde estava?',
+    });
+    expect(again.ok).toBe(true);
+  });
+
+  it('passes the emotion along when the dialogue provides one', async () => {
+    const { interrogate, dialogue, investigationId } = await started();
+    dialogue.reply = { answer: 'Hmpf.', revealedClueId: null, emotion: 'raiva' };
+    const result = await interrogate.execute({
+      investigationId,
+      suspectId: ids.loki,
+      question: 'E aí?',
+    });
+    expect(result.ok && result.value.emotion).toBe('raiva');
   });
 
   it('returns the clue revealed by the suspect', async () => {

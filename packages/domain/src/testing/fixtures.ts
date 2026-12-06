@@ -22,6 +22,7 @@ export const suspect = (id: SuspectId, overrides: Partial<Suspect> = {}): Suspec
   name: id.toUpperCase(),
   role: 'deus',
   personality: 'neutro',
+  coverStory: `versão pública de ${id}`,
   secret: `segredo de ${id}`,
   ...overrides,
 });

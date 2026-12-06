@@ -218,6 +218,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@mystery/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@mystery/application':
         specifier: workspace:*
         version: link:../../packages/application
@@ -260,6 +263,18 @@ importers:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(tsx@4.23.15)
 
+  packages/ai:
+    dependencies:
+      '@mystery/application':
+        specifier: workspace:*
+        version: link:../application
+      '@mystery/domain':
+        specifier: workspace:*
+        version: link:../domain
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   packages/application:
     dependencies:
       '@mystery/domain':
@@ -276,12 +291,18 @@ importers:
 
   packages/infrastructure:
     dependencies:
+      '@mystery/ai':
+        specifier: workspace:*
+        version: link:../ai
       '@mystery/application':
         specifier: workspace:*
         version: link:../application
       '@mystery/domain':
         specifier: workspace:*
         version: link:../domain
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
 packages:
 

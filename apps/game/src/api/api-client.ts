@@ -4,6 +4,7 @@ import {
   ApiErrorSchema,
   ExamineResponseSchema,
   InterrogateResponseSchema,
+  InterrogateStreamEventSchema,
   StartInvestigationResponseSchema,
   type AccuseResponse,
   type ExamineResponse,
@@ -59,6 +60,43 @@ export class ApiClient {
     );
   }
 
+  /**
+   * Igual a `interrogate`, mas a fala chega aos pedaços (SSE) em `onDelta`,
+   * enquanto o suspeito "fala". O resultado final é o mesmo de `interrogate`.
+   */
+  async interrogateStream(
+    investigationId: string,
+    suspectId: string,
+    question: string,
+    onDelta: (text: string) => void,
+  ): Promise<ApiResult<InterrogateResponse>> {
+    const path = `/investigations/${encodeURIComponent(investigationId)}/interrogations/stream`;
+    let res: Response;
+    try {
+      res = await this.request(path, { suspectId, question });
+    } catch {
+      return { ok: false, error: CLIENT_ERRORS.network };
+    }
+    // Erro antes do streaming começar: resposta HTTP comum, com status e JSON.
+    if (!res.ok || !res.body) return this.errorFrom(res);
+
+    try {
+      for await (const data of sseData(res.body)) {
+        const event = InterrogateStreamEventSchema.safeParse(JSON.parse(data));
+        if (!event.success) {
+          console.error(`Contrato violado em ${path}:`, event.error.issues);
+          return { ok: false, error: CLIENT_ERRORS.invalidResponse };
+        }
+        if (event.data.type === 'delta') onDelta(event.data.text);
+        else if (event.data.type === 'done') return { ok: true, data: event.data.result };
+        else return { ok: false, error: event.data.error };
+      }
+    } catch {
+      return { ok: false, error: CLIENT_ERRORS.network }; // a conexão caiu no meio
+    }
+    return { ok: false, error: CLIENT_ERRORS.network }; // terminou sem o evento final
+  }
+
   examine(investigationId: string, clueId: string): Promise<ApiResult<ExamineResponse>> {
     return this.post(
       `/investigations/${encodeURIComponent(investigationId)}/examinations`,
@@ -87,24 +125,11 @@ export class ApiClient {
     let res: Response;
     let json: unknown;
     try {
-      res = await this.fetchFn(`${this.baseUrl}${path}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      res = await this.request(path, body);
+      if (!res.ok) return this.errorFrom(res);
       json = await res.json();
     } catch {
       return { ok: false, error: CLIENT_ERRORS.network };
-    }
-
-    if (!res.ok) {
-      if (res.status >= 500) return { ok: false, error: CLIENT_ERRORS.server };
-      const apiError = ApiErrorSchema.safeParse(json);
-      const isContractCode = apiError.success && CONTRACT_CODE.test(apiError.data.error);
-      return {
-        ok: false,
-        error: isContractCode ? apiError.data.error : CLIENT_ERRORS.invalidResponse,
-      };
     }
 
     const parsed = schema.safeParse(json);
@@ -113,5 +138,53 @@ export class ApiClient {
       return { ok: false, error: CLIENT_ERRORS.invalidResponse };
     }
     return { ok: true, data: parsed.data };
+  }
+
+  private request(path: string, body: object): Promise<Response> {
+    return this.fetchFn(`${this.baseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** Traduz uma resposta de erro (status não-2xx) num código do contrato. */
+  private async errorFrom(res: Response): Promise<{ ok: false; error: string }> {
+    if (res.status >= 500) return { ok: false, error: CLIENT_ERRORS.server };
+    const apiError = ApiErrorSchema.safeParse(await res.json().catch(() => null));
+    const isContractCode = apiError.success && CONTRACT_CODE.test(apiError.data.error);
+    return {
+      ok: false,
+      error: isContractCode ? apiError.data.error : CLIENT_ERRORS.invalidResponse,
+    };
+  }
+}
+
+/**
+ * Lê um corpo SSE e entrega o conteúdo de cada `data:`.
+ * Os bytes chegam em blocos que não respeitam os eventos (um evento pode vir
+ * cortado ao meio), então juntamos num buffer e só soltamos eventos completos,
+ * que terminam numa linha em branco.
+ */
+async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  // getReader() em vez de `for await (... of body)`: nem todo navegador (ex.: Safari)
+  // suporta iterar um ReadableStream diretamente.
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split('\n\n');
+    buffer = events.pop()!; // o último pode estar incompleto
+    for (const event of events) {
+      const data = event
+        .split('\n')
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).trimStart())
+        .join('\n');
+      if (data) yield data;
+    }
   }
 }

@@ -20,12 +20,15 @@ describe('GameSession', () => {
     const s = session();
     const newClue = s.recordInterrogation('hodr', 'Lançou?', {
       answer: 'Fui eu...',
+      emotion: 'vergonha',
       newClue: clue,
       remainingQuestions: 14,
     });
     expect(newClue).toEqual(clue);
     expect(s.remainingQuestions).toBe(14);
-    expect(s.dialogueWith('hodr')).toEqual([{ question: 'Lançou?', answer: 'Fui eu...' }]);
+    expect(s.dialogueWith('hodr')).toEqual([
+      { question: 'Lançou?', answer: 'Fui eu...', emotion: 'vergonha' },
+    ]);
     expect(s.discoveredClues).toEqual([clue]);
   });
 

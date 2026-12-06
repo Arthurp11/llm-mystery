@@ -8,9 +8,12 @@
     "build": "tsdown",
     "start": "node dist/server.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "ask": "tsx src/scripts/ask.ts",
+    "eval:reveal": "tsx src/scripts/eval-reveal.ts"
   },
   "dependencies": {
+    "@mystery/ai": "workspace:*",
     "@mystery/application": "workspace:*",
     "@mystery/contracts": "workspace:*",
     "@mystery/domain": "workspace:*",

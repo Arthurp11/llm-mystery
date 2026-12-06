@@ -5,10 +5,16 @@ import { ScriptedSuspectDialogue } from './scripted-suspect-dialogue.js';
 
 const dialogue = new ScriptedSuspectDialogue(ALL_SCRIPTS);
 const hodr = deathOfBaldr.findSuspect(deathOfBaldr.suspects[1]!.id)!;
+const briefing = {
+  title: deathOfBaldr.title,
+  victim: deathOfBaldr.victim,
+  summary: deathOfBaldr.summary,
+};
 
 const ask = (question: string, history: Interrogation[] = [], knownClues?: readonly Clue[]) =>
   dialogue.respond({
     caseId: DEATH_OF_BALDR_ID,
+    briefing,
     suspect: hodr,
     question,
     history,
@@ -49,6 +55,7 @@ describe('ScriptedSuspectDialogue', () => {
   it('has a silent fallback for unknown cases', async () => {
     const reply = await dialogue.respond({
       caseId: CaseId('nao-existe'),
+      briefing,
       suspect: hodr,
       question: 'Oi?',
       history: [],

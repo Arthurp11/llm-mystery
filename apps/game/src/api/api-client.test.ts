@@ -60,3 +60,74 @@ describe('ApiClient', () => {
     expect(await client.start('death-of-baldr')).toEqual({ ok: false, error: 'NETWORK_ERROR' });
   });
 });
+
+/** Resposta SSE cujos bytes chegam em blocos de `size`: eventos cortados ao meio, como na rede. */
+const sse = (events: object[], size = 9) => {
+  const bytes = new TextEncoder().encode(
+    events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''),
+  );
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let i = 0; i < bytes.length; i += size) controller.enqueue(bytes.slice(i, i + size));
+      controller.close();
+    },
+  });
+  return () =>
+    Promise.resolve(
+      new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
+    );
+};
+
+const result = {
+  answer: 'Eu estava na ponte.',
+  emotion: 'nervoso',
+  newClue: null,
+  remainingQuestions: 9,
+};
+
+describe('ApiClient.interrogateStream (SSE)', () => {
+  it('delivers each piece of speech and then the final result', async () => {
+    const client = new ApiClient(
+      '/api',
+      sse([
+        { type: 'delta', text: 'Eu estava ' },
+        { type: 'delta', text: 'na ponte.' },
+        { type: 'done', result },
+      ]),
+    );
+    const deltas: string[] = [];
+    const res = await client.interrogateStream('i', 'heimdall', 'Onde?', (d) => deltas.push(d));
+    expect(deltas).toEqual(['Eu estava ', 'na ponte.']);
+    expect(res).toEqual({ ok: true, data: result });
+  });
+
+  it('returns the error event sent in the middle of the stream', async () => {
+    const client = new ApiClient(
+      '/api',
+      sse([
+        { type: 'delta', text: 'Eu...' },
+        { type: 'error', error: 'SERVER_ERROR' },
+      ]),
+    );
+    expect(await client.interrogateStream('i', 'freya', '?', () => {})).toEqual({
+      ok: false,
+      error: 'SERVER_ERROR',
+    });
+  });
+
+  it('handles errors sent before the stream as a normal HTTP error', async () => {
+    const client = new ApiClient('/api', () => json(409, { error: 'REPEATED_QUESTION' }));
+    expect(await client.interrogateStream('i', 'loki', '?', () => {})).toEqual({
+      ok: false,
+      error: 'REPEATED_QUESTION',
+    });
+  });
+
+  it('treats a stream that ends without the final event as a network failure', async () => {
+    const client = new ApiClient('/api', sse([{ type: 'delta', text: 'Eu...' }]));
+    expect(await client.interrogateStream('i', 'tyr', '?', () => {})).toEqual({
+      ok: false,
+      error: 'NETWORK_ERROR',
+    });
+  });
+});

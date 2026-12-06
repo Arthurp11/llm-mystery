@@ -1,0 +1,19 @@
+{
+  "name": "@mystery/ai",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/fake-llm-client.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mystery/application": "workspace:*",
+    "@mystery/domain": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

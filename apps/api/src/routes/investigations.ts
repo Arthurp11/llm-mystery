@@ -9,11 +9,13 @@ import {
   type AccuseResponse,
   type ExamineResponse,
   type InterrogateResponse,
+  type InterrogateStreamEvent,
   type StartInvestigationResponse,
 } from '@mystery/contracts';
 import { CaseId, ClueId, InvestigationId, SuspectId, type Result } from '@mystery/domain';
 import type { Container } from '../container.js';
 import { statusFor } from '../http/error-status.js';
+import { SseWriter } from '../http/sse.js';
 
 type IdParams = { Params: { id: string } };
 
@@ -46,6 +48,49 @@ export async function investigationRoutes(api: FastifyInstance, container: Conta
       question: body.question,
     });
     return send<InterrogateResponse>(reply, result);
+  });
+
+  /**
+   * A mesma pergunta, mas com a fala chegando aos pedaços (SSE), enquanto o LLM gera.
+   * Erros antes da 1ª palavra saem como resposta HTTP normal (status + JSON);
+   * depois que o streaming começou, só podem sair como evento `error`.
+   */
+  api.post<IdParams>('/investigations/:id/interrogations/stream', async (request, reply) => {
+    const investigationId = parseInvestigationId(request.params.id, reply);
+    if (!investigationId) return reply;
+    const body = parseBody(InterrogateRequestSchema, request.body, reply);
+    if (!body) return reply;
+
+    const sse = new SseWriter(reply);
+    const emit = (event: InterrogateStreamEvent) => sse.send(event);
+    // A conexão fechou antes de terminarmos = o jogador desistiu (rede caiu, aba fechada).
+    // Avisa o caso de uso para parar o LLM e não gastar a pergunta.
+    const abort = new AbortController();
+    reply.raw.on('close', () => {
+      if (!reply.raw.writableFinished) abort.abort();
+    });
+    try {
+      const result = await container.interrogateSuspect.execute({
+        investigationId,
+        suspectId: SuspectId(body.suspectId),
+        question: body.question,
+        onAnswerDelta: (text) => emit({ type: 'delta', text }),
+        signal: abort.signal,
+      });
+      if (!result.ok && !sse.started) return send(reply, result);
+      emit(
+        result.ok
+          ? { type: 'done', result: result.value satisfies InterrogateResponse }
+          : { type: 'error', error: result.error },
+      );
+    } catch (error) {
+      if (abort.signal.aborted) return reply; // não há mais ninguém ouvindo
+      if (!sse.started) throw error; // o Fastify responde 500, como nas outras rotas
+      request.log.error(error);
+      emit({ type: 'error', error: 'SERVER_ERROR' });
+    }
+    sse.end();
+    return reply;
   });
 
   api.post<IdParams>('/investigations/:id/examinations', async (request, reply) => {

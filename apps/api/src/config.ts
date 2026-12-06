@@ -12,6 +12,15 @@ const ConfigSchema = z.object({
   API_PORT: z.preprocess(emptyAsUndefined, z.coerce.number().int().min(1).max(65535).default(3333)),
   // 127.0.0.1 = só esta máquina. Use 0.0.0.0 apenas dentro de container.
   API_HOST: z.preprocess(emptyAsUndefined, z.string().default('127.0.0.1')),
+
+  // Diálogo dos suspeitos: "llm" (Ollama, com o roteiro como plano B) ou "scripted" (só o roteiro).
+  DIALOGUE: z.preprocess(emptyAsUndefined, z.enum(['llm', 'scripted']).default('llm')),
+  OLLAMA_BASE_URL: z.preprocess(emptyAsUndefined, z.url().default('http://localhost:11434')),
+  OLLAMA_MODEL: z.preprocess(emptyAsUndefined, z.string().min(1).default('qwen3:8b')),
+  LLM_TIMEOUT_MS: z.preprocess(
+    emptyAsUndefined,
+    z.coerce.number().int().positive().default(60_000),
+  ),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

@@ -2,6 +2,7 @@ import {
   BlendModes,
   Input,
   Scene,
+  Scenes,
   type GameObjects,
   type Physics,
   type Tilemaps,
@@ -22,6 +23,7 @@ import { errorMessage } from '../ui/error-messages.js';
 
 const TILE = TILE_SIZE;
 const PLAYER_SPEED = 80; // pixels por segundo
+const PIXEL_ZOOM = 3; // cada pixel da arte vira 3x3 na tela (320x192 -> 960x576)
 const INTERACT_DISTANCE = 22; // pixels
 
 /** Camadas de profundidade acima do mundo (o mundo usa a coordenada Y, o "y-sort"). */
@@ -95,9 +97,19 @@ export class HallScene extends Scene {
 
     // Câmera segue o jogador, sem sair dos limites do mapa.
     const camera = this.cameras.main;
+    camera.setZoom(PIXEL_ZOOM);
     camera.setBounds(0, 0, layer.width, layer.height);
+    // lerp 0.15 = a câmera percorre 15% da distância até o jogador a cada
+    // quadro: um "atraso" suave que dá sensação de peso ao movimento.
     camera.startFollow(this.player, true, 0.15, 0.15);
     camera.setRoundPixels(true);
+
+    // A física move o jogador DEPOIS do update(); por isso sombra e luz são
+    // posicionadas no POST_UPDATE, senão ficariam 1 quadro atrasadas (tremendo).
+    this.events.on(Scenes.Events.POST_UPDATE, this.followPlayer, this);
+    this.events.once(Scenes.Events.SHUTDOWN, () =>
+      this.events.off(Scenes.Events.POST_UPDATE, this.followPlayer, this),
+    );
 
     this.setupInput();
     this.refreshHud();
@@ -375,6 +387,10 @@ export class HallScene extends Scene {
       this.player.anims.stop();
       this.player.setFrame(idleFrame(this.facing));
     }
+  }
+
+  /** Roda após a física: posição do jogador já é a final deste quadro. */
+  private followPlayer(): void {
     // Y-SORT: quem está mais embaixo na tela é desenhado por cima (profundidade).
     this.player.setDepth(this.player.y);
     this.playerShadow.setPosition(this.player.x, this.player.y - 1).setDepth(this.player.y - 1);
@@ -439,10 +455,15 @@ export class HallScene extends Scene {
       portrait: this.theme.characters[suspectId]?.portrait,
       history: this.session.dialogueWith(suspectId),
       remaining: this.session.remainingQuestions,
-      ask: async (question) => {
+      ask: async (question, onDelta) => {
         if (this.busy) return { ok: false, message: errorMessage('CONFLICT') };
         const res = await this.exclusive(() =>
-          this.ctx.api.interrogate(this.session.investigationId, suspectId, question),
+          this.ctx.api.interrogateStream(
+            this.session.investigationId,
+            suspectId,
+            question,
+            onDelta,
+          ),
         );
         if (!res.ok) return { ok: false, message: errorMessage(res.error, this.session) };
         const newClue = this.session.recordInterrogation(suspectId, question, res.data);
@@ -450,6 +471,7 @@ export class HallScene extends Scene {
         return {
           ok: true,
           answer: res.data.answer,
+          emotion: res.data.emotion,
           newClue,
           remaining: res.data.remainingQuestions,
         };

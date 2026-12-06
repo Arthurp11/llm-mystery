@@ -10,6 +10,8 @@ import type {
 export interface DialogueLine {
   readonly question: string;
   readonly answer: string;
+  /** Reação do suspeito ao responder (ex.: "nervoso"), se a API informou. */
+  readonly emotion: string | null;
 }
 
 /**
@@ -66,7 +68,7 @@ export class GameSession {
     res: InterrogateResponse,
   ): ClueView | null {
     const lines = this.dialogues.get(suspectId) ?? [];
-    lines.push({ question, answer: res.answer });
+    lines.push({ question, answer: res.answer, emotion: res.emotion });
     this.dialogues.set(suspectId, lines);
     this.remaining = res.remainingQuestions;
     return res.newClue ? this.addClue(res.newClue) : null;

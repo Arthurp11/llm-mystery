@@ -15,6 +15,7 @@ import type { InvestigationRepository, MysteryCaseRepository } from '../ports/re
 import type {
   SuspectDialogue,
   SuspectDialogueInput,
+  SuspectDialogueOptions,
   SuspectDialogueOutput,
 } from '../ports/suspect-dialogue.js';
 
@@ -61,8 +62,10 @@ export class ScriptedDialogue implements SuspectDialogue {
     public reply: SuspectDialogueOutput = { answer: 'Não sei de nada.', revealedClueId: null },
   ) {}
 
-  async respond(input: SuspectDialogueInput) {
+  /** Se pedirem streaming, "fala" a resposta palavra por palavra antes de devolver. */
+  async respond(input: SuspectDialogueInput, options?: SuspectDialogueOptions) {
     this.calls.push(input);
+    for (const word of this.reply.answer.split(/(?<= )/)) options?.onAnswerDelta?.(word);
     return this.reply;
   }
 }

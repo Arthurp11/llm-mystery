@@ -3,6 +3,7 @@ import { deathOfBaldr, DEATH_OF_BALDR_ID } from './norse/death-of-baldr.js';
 import { deathOfBaldrScript } from './norse/death-of-baldr.script.js';
 
 export { deathOfBaldr, DEATH_OF_BALDR_ID } from './norse/death-of-baldr.js';
+export * from './norse/death-of-baldr.reveal-eval.js';
 
 /** Todos os casos disponíveis no jogo. */
 export const ALL_CASES = [deathOfBaldr] as const;

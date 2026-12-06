@@ -11,7 +11,9 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@mystery/ai": "workspace:*",
     "@mystery/application": "workspace:*",
-    "@mystery/domain": "workspace:*"
+    "@mystery/domain": "workspace:*",
+    "zod": "^4.6.7"
   }
 }

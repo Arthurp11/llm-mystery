@@ -16,7 +16,9 @@
     "format:check": "prettier --check .",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
-    "arch": "depcruise apps packages --config .dependency-cruiser.cjs"
+    "arch": "depcruise apps packages --config .dependency-cruiser.cjs",
+    "ask": "pnpm --filter @mystery/api ask",
+    "eval:reveal": "pnpm --filter @mystery/api eval:reveal"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

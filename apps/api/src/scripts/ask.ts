@@ -1,0 +1,90 @@
+/**
+ * Conversa com um suspeito direto do terminal, usando o LLM de verdade (sem o jogo).
+ * Útil para sentir o efeito do prompt, da temperatura e do modelo.
+ *
+ *   pnpm --filter @mystery/api ask heimdall "Onde você estava quando Baldr morreu?"
+ *
+ * Várias perguntas = uma CONVERSA, com histórico (como no jogo). Serve para
+ * reproduzir problemas que só aparecem depois de algumas trocas (ex.: repetição):
+ *   pnpm --filter @mystery/api ask loki "Sabe onde encontro visco?" "O que você sabe?"
+ *   TEMPERATURE=0 pnpm --filter @mystery/api ask loki "Foi você?"
+ *   PROMPT=suspect-v3 pnpm --filter @mystery/api ask heimdall "Onde você estava?"   (chamada única, antiga)
+ *   SAMPLING=off pnpm --filter @mystery/api ask loki "Foi você?"   (sem top_p/top_k/presence_penalty)
+ */
+import { existsSync } from 'node:fs';
+import type { SuspectDialogue } from '@mystery/application';
+import {
+  ChainedSuspectDialogue,
+  LlmSuspectDialogue,
+  DEFAULT_REVEAL_PROMPT,
+  SPEECH_PROMPT_VERSION,
+  SUSPECT_PROMPTS,
+} from '@mystery/ai';
+import { SuspectId, type Interrogation } from '@mystery/domain';
+import { deathOfBaldr, OllamaClient } from '@mystery/infrastructure';
+import { loadConfig } from '../config.js';
+
+const rootEnv = new URL('../../../../.env', import.meta.url);
+if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
+const config = loadConfig(process.env);
+
+const [suspectArg, ...questions] = process.argv.slice(2);
+const suspect = suspectArg ? deathOfBaldr.findSuspect(SuspectId(suspectArg)) : undefined;
+if (!suspect || questions.length === 0) {
+  const names = deathOfBaldr.suspects.map((s) => s.id).join(', ');
+  console.error(`Uso: ask <suspeito> "<pergunta>" ["<pergunta>" ...]   (suspeitos: ${names})`);
+  process.exit(1);
+}
+
+const temperature = process.env.TEMPERATURE ? Number(process.env.TEMPERATURE) : undefined;
+const sampling = process.env.SAMPLING === 'off' ? {} : undefined;
+const llm = new OllamaClient({
+  baseUrl: config.OLLAMA_BASE_URL,
+  model: config.OLLAMA_MODEL,
+  timeoutMs: config.LLM_TIMEOUT_MS,
+});
+
+// Padrão: a cadeia usada no jogo. PROMPT=suspect-vN: a chamada única antiga, para comparar.
+let dialogue: SuspectDialogue;
+let version: string;
+if (process.env.PROMPT) {
+  const prompt = SUSPECT_PROMPTS[process.env.PROMPT];
+  if (!prompt) {
+    console.error(`Prompt desconhecido. Versões: ${Object.keys(SUSPECT_PROMPTS).join(', ')}`);
+    process.exit(1);
+  }
+  dialogue = new LlmSuspectDialogue(llm, { temperature, prompt, sampling });
+  version = prompt.version;
+} else {
+  dialogue = new ChainedSuspectDialogue(llm, { temperature, sampling });
+  version = `${DEFAULT_REVEAL_PROMPT.version} + ${SPEECH_PROMPT_VERSION}`;
+}
+
+const history: Interrogation[] = [];
+const revealed: string[] = [];
+const started = performance.now();
+for (const question of questions) {
+  const reply = await dialogue.respond({
+    caseId: deathOfBaldr.id,
+    briefing: {
+      title: deathOfBaldr.title,
+      victim: deathOfBaldr.victim,
+      summary: deathOfBaldr.summary,
+    },
+    suspect,
+    question,
+    history,
+    knownClues: deathOfBaldr.testimonyCluesOf(suspect.id),
+  });
+  history.push({ suspectId: suspect.id, question, answer: reply.answer });
+  if (reply.revealedClueId) revealed.push(reply.revealedClueId);
+  console.log(`\nVocê: ${question}`);
+  console.log(`${suspect.name} (${reply.emotion}): ${reply.answer}`);
+  if (reply.revealedClueId) console.log(`  [pista revelada: ${reply.revealedClueId}]`);
+}
+const seconds = ((performance.now() - started) / 1000).toFixed(1);
+
+console.log(`\npistas reveladas: ${revealed.join(', ') || 'nenhuma'}`);
+console.log(
+  `modelo: ${config.OLLAMA_MODEL} | prompt: ${version} | amostragem: ${process.env.SAMPLING === 'off' ? 'padrão do Ollama' : 'NPC_SAMPLING'} | ${seconds}s`,
+);

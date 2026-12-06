@@ -37,6 +37,11 @@ export const deathOfBaldr = MysteryCase.create({
       personality:
         'Charmoso, irônico e evasivo. Responde perguntas com perguntas, adora jogar a culpa nos outros ' +
         'e finge ofensa quando acusado.',
+      coverStory:
+        'Diz que passou a manhã inteira no salão, rindo da brincadeira com os outros deuses, e que não ' +
+        'entende nada de plantas. Quando acusado, debocha e devolve a suspeita: foi Höðr quem lançou o ' +
+        'dardo, todos viram. Se perguntam se ele se disfarçou, mudou de forma ou manipulou alguém, ' +
+        'nega tudo com deboche, como quem acha a ideia ridícula.',
       secret:
         'Disfarçado de velha, arrancou de Frigg que só o visco não havia jurado. Cortou um ramo, fez o ' +
         'dardo e guiou a mão de Höðr. Planejou tudo.',
@@ -46,6 +51,9 @@ export const deathOfBaldr = MysteryCase.create({
       name: 'Höðr',
       role: 'Deus cego, irmão de Baldr',
       personality: 'Gentil, abalado e cheio de culpa. Fala pouco e com a voz trêmula.',
+      coverStory:
+        'Diz que só queria participar da brincadeira, como todos os outros. Fala do irmão com carinho e ' +
+        'evita o momento do arremesso, até ser perguntado diretamente sobre quem lançou o dardo.',
       secret:
         'Foi ele quem lançou o dardo, mas não sabia o que era: uma voz ofereceu o ramo e guiou seu braço. ' +
         'Tem vergonha e medo de admitir que lançou.',
@@ -55,6 +63,9 @@ export const deathOfBaldr = MysteryCase.create({
       name: 'Heimdall',
       role: 'Guardião da Bifröst, o que tudo vê e ouve',
       personality: 'Formal, orgulhoso e preciso. Detesta ter sua vigilância questionada.',
+      coverStory:
+        'Afirma que nunca abandona seu posto na Bifröst e que nada escapa aos seus olhos e ouvidos. ' +
+        'Ofende-se quando duvidam da sua vigilância.',
       secret:
         'Deixou o posto por alguns minutos para assistir à brincadeira e por isso não viu quem entregou ' +
         'o dardo a Höðr. Não quer que Odin saiba.',
@@ -64,6 +75,9 @@ export const deathOfBaldr = MysteryCase.create({
       name: 'Freya',
       role: 'Deusa do amor e da guerra, senhora de Fólkvangr',
       personality: 'Elegante, perspicaz e desconfiada. Mede cada palavra.',
+      coverStory:
+        'Diz que estava ao lado de Frigg, consolando a mãe de Baldr, e que agora não confia em ninguém em ' +
+        'Asgard. Responde com perguntas quando sente que estão desconfiando dela.',
       secret:
         'Viu Frigg conversando com uma velha desconhecida dias antes e não deu importância. Sente culpa ' +
         'por não ter avisado ninguém.',
@@ -73,6 +87,9 @@ export const deathOfBaldr = MysteryCase.create({
       name: 'Tyr',
       role: 'Deus da guerra e da justiça, o de uma mão só',
       personality: 'Direto, honrado e impaciente. Fala como um soldado.',
+      coverStory:
+        'Diz que estava treinando com os einherjar e que a justiça de Odin deve ser feita com provas, ' +
+        'não com pressa. Fala pouco, como um soldado.',
       secret:
         'Desconfia de Loki há muito tempo, mas não tem provas e teme parecer movido por rancor desde que ' +
         'perdeu a mão para Fenrir, filho de Loki.',
