@@ -14,6 +14,7 @@ import { toSceneClueViews, toSuspectView, type SuspectView } from '../views.js';
 
 export interface StartInvestigationOutput {
   readonly investigationId: string;
+  readonly themeId: string;
   readonly caseTitle: string;
   readonly victim: string;
   readonly summary: string;
@@ -21,6 +22,7 @@ export interface StartInvestigationOutput {
   /** Objetos do cenário que podem ser examinados (sem revelar o conteúdo). */
   readonly examinables: readonly { id: string; location: string }[];
   readonly maxQuestions: number;
+  readonly minCluesToAccuse: number;
 }
 
 /**
@@ -45,16 +47,19 @@ export class StartInvestigation {
     if (!mysteryCase) return err('CASE_NOT_FOUND');
 
     const investigation = Investigation.start(InvestigationId(this.deps.ids.next()), mysteryCase);
-    await this.deps.investigations.save(investigation);
+    const saved = await this.deps.investigations.save(investigation);
+    if (!saved.ok) return saved;
 
     return ok({
       investigationId: investigation.id,
+      themeId: mysteryCase.themeId,
       caseTitle: mysteryCase.title,
       victim: mysteryCase.victim,
       summary: mysteryCase.summary,
       suspects: mysteryCase.suspects.map(toSuspectView),
       examinables: toSceneClueViews(mysteryCase),
       maxQuestions: INVESTIGATION_RULES.maxInterrogations,
+      minCluesToAccuse: INVESTIGATION_RULES.minCluesToAccuse,
     });
   }
 }

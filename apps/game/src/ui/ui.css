@@ -1,0 +1,272 @@
+/* Interface em HTML por cima do canvas. Paleta nórdica: noite, ouro e neve. */
+:root {
+  --bg: #0b0f1a;
+  --panel: rgba(18, 22, 38, 0.95);
+  --border: #c9a227;
+  --text: #e8e2d0;
+  --muted: #8a93a6;
+  --clue: #7cb342;
+  --error: #e57373;
+  --font: 'Courier New', ui-monospace, monospace;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  display: grid;
+  place-items: center;
+  font-family: var(--font);
+  color: var(--text);
+}
+
+#frame {
+  position: relative;
+  width: 960px;
+  height: 576px;
+}
+
+#game canvas {
+  image-rendering: pixelated; /* pixel nítido ao ampliar */
+  display: block;
+}
+
+#ui {
+  position: absolute;
+  inset: 0;
+  pointer-events: none; /* cliques passam para o jogo, exceto nos painéis */
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ---------- HUD ---------- */
+.hud {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  text-shadow: 1px 1px 0 #000;
+}
+.hud-stats,
+.hud-keys {
+  background: rgba(0, 0, 0, 0.55);
+  padding: 4px 8px;
+  border: 1px solid rgba(201, 162, 39, 0.5);
+}
+.hud-keys {
+  color: var(--muted);
+}
+
+.prompt {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--panel);
+  border: 2px solid var(--border);
+  padding: 6px 14px;
+  font-weight: bold;
+}
+
+.toasts {
+  position: absolute;
+  top: 44px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.toast {
+  background: var(--panel);
+  border-left: 4px solid var(--border);
+  padding: 6px 10px;
+  animation: fade 3.5s forwards;
+}
+.toast-clue {
+  border-color: var(--clue);
+}
+.toast-error {
+  border-color: var(--error);
+}
+@keyframes fade {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---------- Painéis ---------- */
+.modal {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+}
+
+.panel {
+  width: 640px;
+  max-height: 480px;
+  overflow: auto;
+  background: var(--panel);
+  border: 3px solid var(--border);
+  box-shadow:
+    0 0 0 3px #000,
+    6px 6px 0 3px rgba(0, 0, 0, 0.6);
+  padding: 16px 20px;
+  box-sizing: border-box;
+}
+.panel-center {
+  text-align: center;
+}
+.panel h1,
+.panel h2 {
+  margin: 0 0 12px;
+  color: var(--border);
+}
+.panel small {
+  color: var(--muted);
+  font-weight: normal;
+}
+.panel p {
+  line-height: 1.45;
+}
+
+.muted {
+  color: var(--muted);
+}
+.error {
+  color: var(--error);
+  min-height: 1em;
+  margin: 4px 0;
+}
+.victim {
+  color: var(--muted);
+  font-style: italic;
+}
+.rules {
+  text-align: left;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+button {
+  font-family: var(--font);
+  font-size: 14px;
+  background: #2a2f45;
+  color: var(--text);
+  border: 2px solid var(--border);
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  background: #3a4060;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+/* ---------- Diálogo ---------- */
+.dialogue-log {
+  height: 260px;
+  overflow-y: auto;
+  border: 1px solid rgba(201, 162, 39, 0.35);
+  padding: 8px;
+  margin-bottom: 8px;
+}
+.dialogue-log p {
+  margin: 0 0 8px;
+}
+.line-player strong {
+  color: #9fb3ff;
+}
+.line-npc strong {
+  color: var(--border);
+}
+.line-npc span {
+  cursor: pointer;
+}
+.dialogue-form,
+.row {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+.dialogue-input,
+.reasoning {
+  flex: 1;
+  font-family: var(--font);
+  font-size: 14px;
+  background: #0f1324;
+  color: var(--text);
+  border: 2px solid #3a4060;
+  padding: 6px 8px;
+}
+.dialogue-footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+/* ---------- Caderno e acusação ---------- */
+.notebook-list li {
+  margin-bottom: 8px;
+}
+.notebook-list p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+.suspect-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.suspect-option.selected {
+  background: var(--border);
+  color: #000;
+}
+.reasoning {
+  width: 100%;
+  height: 120px;
+  box-sizing: border-box;
+  resize: none;
+}
+
+.end.win h1 {
+  color: var(--clue);
+}
+.end.lose h1 {
+  color: var(--error);
+}
+
+/* Retrato do personagem no diálogo: pixel art ampliada sem borrar. */
+.dialogue-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.dialogue-header h2 {
+  margin: 0;
+}
+
+.portrait {
+  width: 76px;
+  height: 76px;
+  image-rendering: pixelated;
+  border: 2px solid var(--border);
+  background: #000;
+}

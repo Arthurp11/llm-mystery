@@ -11,7 +11,7 @@ describe('GET /api/health', () => {
     expect(HealthResponseSchema.parse(res.json())).toEqual({
       status: 'ok',
       game: 'Ragnarök Files',
-      version: '0.1.0',
+      version: '0.2.0',
     });
   });
 });

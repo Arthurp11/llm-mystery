@@ -1,15 +1,19 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { GAME_TITLE } from '@mystery/application';
 import type { HealthResponse } from '@mystery/contracts';
+import { createContainer, type Container } from './container.js';
+import { investigationRoutes } from './routes/investigations.js';
 
-const API_VERSION = '0.1.0';
+const API_VERSION = '0.2.0';
 
 /**
  * Cria a aplicação SEM iniciar o servidor.
  * Separar "montar" de "escutar porta" deixa a API testável:
  * nos testes usamos app.inject() sem abrir porta nenhuma.
+ *
+ * O container é um parâmetro: os testes podem passar um montado com outros adapters.
  */
-export function buildApp(): FastifyInstance {
+export function buildApp(container: Container = createContainer()): FastifyInstance {
   const app = Fastify({ logger: process.env.NODE_ENV !== 'test' });
 
   // Todas as rotas ficam sob /api: o mesmo caminho em dev (proxy do Vite)
@@ -21,6 +25,7 @@ export function buildApp(): FastifyInstance {
         game: GAME_TITLE,
         version: API_VERSION,
       }));
+      await investigationRoutes(api, container);
     },
     { prefix: '/api' },
   );

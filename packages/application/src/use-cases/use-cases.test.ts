@@ -126,6 +126,23 @@ describe('InterrogateSuspect', () => {
     expect(dialogue.calls).toHaveLength(1);
   });
 
+  it('handles a double-click: two simultaneous requests, only one is recorded', async () => {
+    const { interrogate, investigations, investigationId } = await started();
+    const request = { investigationId, suspectId: ids.loki, question: 'Onde estava?' };
+
+    // Promise.all dispara as duas "ao mesmo tempo": ambas carregam a mesma versão.
+    const [first, second] = await Promise.all([
+      interrogate.execute(request),
+      interrogate.execute(request),
+    ]);
+
+    expect(first.ok).toBe(true);
+    expect(second).toEqual({ ok: false, error: 'CONFLICT' });
+    // Só UMA pergunta foi gasta: nada foi sobrescrito.
+    const saved = investigations.saved.get(investigationId)!;
+    expect(saved.interrogations).toHaveLength(1);
+  });
+
   it('fails for an unknown investigation', async () => {
     const { interrogate } = await started();
     const result = await interrogate.execute({

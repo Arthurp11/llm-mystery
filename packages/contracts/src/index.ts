@@ -3,13 +3,9 @@
  *
  * Schemas zod compartilhados entre o jogo (front) e a API (back).
  * Um único schema gera o tipo TypeScript E valida os dados em runtime.
+ *
+ * Não depende do domínio de propósito: o jogo roda no navegador e só pode
+ * conhecer o formato dos dados trocados, nunca as regras.
  */
-import { z } from 'zod';
-
-export const HealthResponseSchema = z.object({
-  status: z.literal('ok'),
-  game: z.string(),
-  version: z.string(),
-});
-
-export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+export * from './health.js';
+export * from './investigations.js';

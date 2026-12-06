@@ -43,6 +43,7 @@ export class InterrogateSuspect {
 
     // 2. Pede a resposta ao port. Hoje é um fake; na Fase 3, um LLM.
     const reply = await this.deps.dialogue.respond({
+      caseId: mysteryCase.id,
       suspect,
       question: input.question.trim(),
       history: investigation.historyWith(suspect.id),
@@ -58,7 +59,8 @@ export class InterrogateSuspect {
     });
     if (!recorded.ok) return recorded;
 
-    await this.deps.investigations.save(investigation);
+    const saved = await this.deps.investigations.save(investigation);
+    if (!saved.ok) return saved;
 
     return ok({
       answer: reply.answer,

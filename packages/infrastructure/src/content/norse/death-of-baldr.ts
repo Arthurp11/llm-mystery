@@ -20,6 +20,7 @@ export const DEATH_OF_BALDR_ID = CaseId('death-of-baldr');
 
 export const deathOfBaldr = MysteryCase.create({
   id: DEATH_OF_BALDR_ID,
+  themeId: 'norse',
   title: 'A Morte de Baldr',
   victim: 'Baldr, o deus da luz',
   summary:

@@ -29,7 +29,10 @@ export class ExamineClue {
     const examined = investigation.examineClue(mysteryCase, input.clueId);
     if (!examined.ok) return examined;
 
-    if (examined.value.isNew) await this.deps.investigations.save(investigation);
+    if (examined.value.isNew) {
+      const saved = await this.deps.investigations.save(investigation);
+      if (!saved.ok) return saved;
+    }
 
     return ok({ clue: toClueView(examined.value.clue), isNew: examined.value.isNew });
   }

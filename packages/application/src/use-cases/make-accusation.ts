@@ -44,7 +44,8 @@ export class MakeAccusation {
     });
     if (!accused.ok) return accused;
 
-    await this.deps.investigations.save(investigation);
+    const saved = await this.deps.investigations.save(investigation);
+    if (!saved.ok) return saved;
 
     return ok({
       correct: accused.value.correct,

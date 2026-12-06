@@ -178,3 +178,53 @@ Phaser exibe a fala + emoção
 
 1. **Validar antes de chamar a IA.** `InterrogateSuspect` chama `checkCanInterrogate` antes do port de diálogo. Pergunta inválida não gasta tokens.
 2. **O domínio não confia no LLM.** Se a resposta disser "revelei a pista X", a `Investigation` só aceita se X for mesmo um testemunho daquele suspeito. É um guardrail contra alucinação implementado como regra de negócio, testado sem nenhum LLM.
+
+## 6. Fase 2: o jogo jogável
+
+### Back-end
+
+| Conceito                                                         | Onde ver no código                                                  |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------- |
+| **Composition Root** (único lugar que escolhe as implementações) | `apps/api/src/container.ts`                                         |
+| **Rota fina** (HTTP → caso de uso → HTTP, sem regra)             | `apps/api/src/routes/investigations.ts`                             |
+| **Erro de domínio → status HTTP**, com _exhaustive check_        | `apps/api/src/http/error-status.ts`                                 |
+| **Optimistic locking** (versão + `CONFLICT`)                     | `Investigation.version`, `InMemoryInvestigationRepository.save`     |
+| **Adapter roteirizado** (implementação real do port, sem IA)     | `packages/infrastructure/src/dialogue/scripted-suspect-dialogue.ts` |
+| **Testes end-to-end** da API                                     | `apps/api/src/routes/investigations.test.ts`                        |
+
+**Optimistic vs pessimistic locking.**
+
+- O _pessimistic_ trava o registro durante toda a operação. Aqui seria ruim, porque a operação inclui uma chamada lenta de IA.
+- O _optimistic_ não trava nada. Ele só confere no momento de salvar se ninguém mudou a partida antes (pela `version`). Se alguém mudou, recusa com `CONFLICT`.
+
+### Front-end
+
+| Conceito                                                 | Onde ver no código                              |
+| -------------------------------------------------------- | ----------------------------------------------- |
+| **Cenas** do Phaser (Boot → Hall)                        | `apps/game/src/scenes`                          |
+| **Game loop** (`update()` ~60x por segundo)              | `HallScene.update`                              |
+| **Tilemap** + colisão por tile                           | `HallScene.createMap`                           |
+| **Física Arcade**, hitbox nos "pés" e _y-sort_           | `HallScene.createSuspects`, `movePlayer`        |
+| **Spritesheets** + tileset do chão montado no boot       | `apps/game/src/pixel/textures.ts`               |
+| **Tiles em camadas** (neve + tufo transparente por cima) | `themes/norse/tiles.ts`                         |
+| **Temas plugáveis** (Open/Closed)                        | `themes/theme.ts` + `themes/index.ts`           |
+| **DOM sobre o canvas** (texto no HTML, mundo no canvas)  | `apps/game/src/ui/game-ui.ts`                   |
+| **Prevenção de XSS** (`textContent`, nunca `innerHTML`)  | `apps/game/src/ui/dom.ts`                       |
+| **Cliente de API** que valida toda resposta              | `apps/game/src/api/api-client.ts`               |
+| **Servidor como fonte da verdade**                       | `GameSession` só espelha o que a API devolveu   |
+| **Injeção de dependência no front**                      | `main.ts` cria o `GameContext` e passa às cenas |
+
+### Arte: spritesheets + efeitos em código
+
+| Conceito                                                                        | Onde ver no código                        |
+| ------------------------------------------------------------------------------- | ----------------------------------------- |
+| **Spritesheet**: uma imagem, vários quadros numerados                           | `public/assets`, `Theme.sheets`           |
+| **Carregamento assíncrono** de imagens (o tema só é conhecido após a API)       | `loadThemeSheets` + `BootScene`           |
+| **Estruturas** (recorte de vários tiles) com **y-sort** e área sólida           | `Theme.structures`, `createStructures`    |
+| **Animação por quadros** (caminhada em 4 direções, fogo, bandeira)              | `createAnimations` em `pixel/textures.ts` |
+| **Variações de tile** por _hash_ da posição (quebra a repetição)                | `tileIndexMatrix` em `pixel/textures.ts`  |
+| **Iluminação falsa**: véu de noite + brilho radial com _blend_ aditivo          | `HallScene.createAtmosphere` / `addLight` |
+| **Partículas** (neve)                                                           | `HallScene.createAtmosphere`              |
+| **Testes de conteúdo** (quadros existem, ninguém preso dentro de uma estrutura) | `themes/themes.test.ts`                   |
+
+**Por que um pacote CC0 em vez de arte em código?** Ver o [ADR 0004](adr/0004-arte-com-spritesheets-cc0.md). Em resumo: arte bonita é feita à mão. CC0 é domínio público, então podemos versionar as imagens num repositório aberto. E como só o tema mudou, nenhuma regra do jogo foi tocada.

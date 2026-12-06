@@ -1,64 +1,64 @@
-import { Scene, type GameObjects } from 'phaser';
-import { HealthResponseSchema } from '@mystery/contracts';
+import { Scene } from 'phaser';
+import { DEFAULT_CASE_ID, type GameContext } from '../game-context.js';
+import { createThemeTextures, loadThemeSheets } from '../pixel/textures.js';
+import { GameSession } from '../state/game-session.js';
+import { getTheme } from '../themes/index.js';
+import { errorMessage } from '../ui/error-messages.js';
 
 /**
- * Cena inicial: mostra o título e testa a conexão com a API.
- * Na Fase 2 vira o carregamento de assets e dá lugar ao salão de Asgard.
+ * Cena inicial: inicia a investigação na API, descobre o TEMA do caso,
+ * baixa as folhas de sprites desse tema, monta as texturas e mostra a introdução.
  */
 export class BootScene extends Scene {
-  constructor() {
+  constructor(private readonly ctx: GameContext) {
     super('Boot');
   }
 
   create(): void {
-    const { width, height } = this.scale;
-
-    this.add
-      .text(width / 2, height / 2 - 30, 'Ragnarök Files', {
-        fontFamily: 'Georgia, serif',
-        fontSize: '48px',
-        color: '#e8d9a8',
-      })
-      .setOrigin(0.5);
-
-    const status = this.add
-      .text(width / 2, height / 2 + 30, 'Consultando as runas (API)...', {
-        fontFamily: 'monospace',
-        fontSize: '16px',
-        color: '#8899aa',
-      })
-      .setOrigin(0.5);
-
-    void this.checkApi(status);
+    void this.boot();
   }
 
-  private async checkApi(status: GameObjects.Text): Promise<void> {
-    // Depois de um await, a cena pode ter sido trocada e o texto destruído.
-    // Só atualizamos se o objeto ainda estiver ativo.
-    const show = (text: string) => {
-      if (status.active) status.setText(text);
-    };
+  private async boot(): Promise<void> {
+    const { api, ui } = this.ctx;
+    ui.showHud(false);
+    ui.showLoading('Consultando as runas...');
 
-    let body: unknown;
+    const started = await api.start(DEFAULT_CASE_ID);
+    if (!started.ok) {
+      ui.showError(errorMessage(started.error), () => this.scene.restart());
+      return;
+    }
+
+    const theme = getTheme(started.data.themeId);
+    if (!theme) {
+      // A investigação já foi criada na API; ao tentar de novo, outra é criada.
+      // (A antiga fica só na memória do servidor, sem efeito para o jogador.)
+      ui.showError(`O tema "${started.data.themeId}" não existe neste jogo.`, () =>
+        this.scene.restart(),
+      );
+      return;
+    }
+
+    this.ctx.session = new GameSession(started.data);
+    // Só agora sabemos o tema: baixamos as folhas dele e montamos as texturas.
+    ui.showLoading(`Carregando ${theme.name}...`);
     try {
-      const res = await fetch('/api/health');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      body = await res.json();
+      await loadThemeSheets(this, theme);
     } catch {
-      // Falha de rede ou de HTTP: a API não está respondendo.
-      show('API offline. Rode: pnpm --filter @mystery/api dev');
+      ui.showError('Não foi possível carregar as imagens do jogo.', () => this.scene.restart());
       return;
     }
+    createThemeTextures(this, theme);
 
-    // A API respondeu; agora conferimos se o formato bate com o contrato.
-    // safeParse não lança erro: devolve { success, data } ou { success, error }.
-    const result = HealthResponseSchema.safeParse(body);
-    if (!result.success) {
-      console.error('Contrato /health violado:', result.error.issues);
-      show('API respondeu em formato inesperado (veja o console)');
-      return;
-    }
-
-    show(`API online: ${result.data.game} v${result.data.version}`);
+    ui.showIntro(
+      {
+        title: started.data.caseTitle,
+        victim: started.data.victim,
+        summary: started.data.summary,
+        maxQuestions: started.data.maxQuestions,
+        minClues: started.data.minCluesToAccuse,
+      },
+      () => this.scene.start('Hall'),
+    );
   }
 }

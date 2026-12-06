@@ -1,6 +1,8 @@
-import type { Clue, ClueId, Interrogation, Suspect } from '@mystery/domain';
+import type { CaseId, Clue, ClueId, Interrogation, Suspect } from '@mystery/domain';
 
 export interface SuspectDialogueInput {
+  /** Em qual caso estamos (o RAG da Fase 4 filtra o conhecimento por caso). */
+  readonly caseId: CaseId;
   readonly suspect: Suspect;
   readonly question: string;
   /** Perguntas anteriores feitas a ESTE suspeito. */

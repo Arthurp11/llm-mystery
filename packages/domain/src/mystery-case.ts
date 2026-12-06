@@ -12,6 +12,11 @@ export class InvalidCaseError extends Error {
 
 export interface MysteryCaseProps {
   readonly id: CaseId;
+  /**
+   * Tema visual/mitológico (ex.: "norse", "egyptian"). O domínio não sabe o que
+   * isso significa; é só um rótulo que o jogo usa para escolher mapa, sprites e lore.
+   */
+  readonly themeId: string;
   readonly title: string;
   readonly victim: string;
   readonly summary: string;
@@ -36,6 +41,9 @@ export class MysteryCase {
     const suspectIds = new Set(props.suspects.map((s) => s.id));
     const clueIds = new Set(props.clues.map((c) => c.id));
 
+    if (props.themeId.trim() === '') {
+      throw new InvalidCaseError('O caso precisa de um tema.');
+    }
     if (props.suspects.length < 2) {
       throw new InvalidCaseError('Um caso precisa de pelo menos 2 suspeitos.');
     }
@@ -68,6 +76,9 @@ export class MysteryCase {
 
   get id(): CaseId {
     return this.props.id;
+  }
+  get themeId(): string {
+    return this.props.themeId;
   }
   get title(): string {
     return this.props.title;

@@ -44,6 +44,7 @@ export const testimonyClue = (id: ClueId, from: SuspectId, implicates: SuspectId
 
 export const caseProps = (overrides: Partial<MysteryCaseProps> = {}): MysteryCaseProps => ({
   id: ids.case,
+  themeId: 'test-theme',
   title: 'Caso de teste',
   victim: 'Baldr',
   summary: 'Resumo',

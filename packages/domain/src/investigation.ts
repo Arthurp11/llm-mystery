@@ -47,6 +47,12 @@ export interface InvestigationSnapshot {
   readonly interrogations: readonly Interrogation[];
   readonly accusation: Accusation | null;
   readonly status: InvestigationStatus;
+  /**
+   * OPTIMISTIC LOCKING: quantas vezes a partida já foi salva.
+   * O repositório só aceita salvar se a versão no banco ainda for esta;
+   * se outra requisição salvou antes, o save é recusado (CONFLICT).
+   */
+  readonly version: number;
 }
 
 /**
@@ -62,6 +68,8 @@ export class Investigation {
   private interrogations: Interrogation[];
   private accusation: Accusation | null;
   private status: InvestigationStatus;
+  /** Versão com que a partida foi carregada (ver InvestigationSnapshot.version). */
+  readonly version: number;
 
   private constructor(
     readonly id: InvestigationId,
@@ -72,6 +80,7 @@ export class Investigation {
     this.interrogations = [...state.interrogations];
     this.accusation = state.accusation;
     this.status = state.status;
+    this.version = state.version;
   }
 
   /** Começa uma partida nova. */
@@ -81,6 +90,7 @@ export class Investigation {
       interrogations: [],
       accusation: null,
       status: 'in_progress',
+      version: 0,
     });
   }
 
@@ -98,6 +108,7 @@ export class Investigation {
       interrogations: [...this.interrogations],
       accusation: this.accusation,
       status: this.status,
+      version: this.version,
     };
   }
 

@@ -3,7 +3,9 @@
  * É aqui que o DIP se paga: testamos todos os casos de uso sem banco e sem IA.
  */
 import {
+  err,
   Investigation,
+  ok,
   type CaseId,
   type InvestigationId,
   type MysteryCase,
@@ -34,8 +36,14 @@ export class FakeInvestigationRepository implements InvestigationRepository {
     return snapshot ? Investigation.restore(snapshot) : null;
   }
   async save(investigation: Investigation) {
+    const storedVersion = this.saved.get(investigation.id)?.version ?? 0;
+    if (storedVersion !== investigation.version) return err('CONFLICT' as const);
     this.saveCount++;
-    this.saved.set(investigation.id, investigation.toSnapshot());
+    this.saved.set(investigation.id, {
+      ...investigation.toSnapshot(),
+      version: investigation.version + 1,
+    });
+    return ok(undefined);
   }
 }
 

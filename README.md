@@ -8,7 +8,7 @@ Projeto de estudo e portfólio em engenharia de IA aplicada. Foi construído com
 
 ## Stack
 
-- **Jogo:** Phaser 4 + Vite + TypeScript
+- **Jogo:** Phaser 4 + Vite + TypeScript, pixel art 16x16 ([Ninja Adventure](https://pixel-boy.itch.io/ninja-adventure-asset-pack), CC0) com personagens animados, iluminação noturna e temas plugáveis
 - **API:** Fastify
 - **IA:** Ollama (local) com adapter para a Claude API, RAG, pgvector, MCP e LLM-as-a-judge
 - **Arquitetura:** monorepo (pnpm + Turborepo), Clean Architecture, SOLID
@@ -28,6 +28,13 @@ docs/
   CONCEITOS.md   guia de todos os conceitos usados
   adr/           decisões de arquitetura
 ```
+
+## Como jogar
+
+- **WASD** ou setas: andar.
+- **E**: interrogar um suspeito ou examinar um objeto.
+- **C**: caderno de pistas.
+- **F**: fazer a acusação.
 
 ## Regras do jogo
 
@@ -68,7 +75,7 @@ pnpm lint && pnpm arch && pnpm typecheck && pnpm test && pnpm build
 
 - [x] Fase 0: fundação do monorepo
 - [x] Fase 1: domínio + Clean Architecture
-- [ ] Fase 2: jogo Phaser com LLM falso
+- [x] Fase 2: jogo Phaser jogável (pixel art, WASD) com diálogo roteirizado
 - [ ] Fase 3: LLM local (Ollama), structured output, streaming
 - [ ] Fase 4: embeddings, pgvector, RAG
 - [ ] Fase 5: agentes, tool calling, memória
