@@ -58,6 +58,8 @@ function buildMessages(input: SuspectDialogueInput): LlmMessage[] {
 export const revealPromptV2: RevealPrompt<ReturnType<typeof schema>> = {
   version: 'reveal-v2',
   buildMessages,
+  // A parte fixa = o system prompt sem a conversa recente, que é o que fica no fim.
+  buildWarmUp: (input) => buildMessages({ ...input, history: [], question: '' }).slice(0, 1),
   schema,
   pick: (result) => (result.pistaRevelada === NONE ? null : result.pistaRevelada),
 };

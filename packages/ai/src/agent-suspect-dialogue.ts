@@ -68,9 +68,8 @@ const MAX_MEMORIES = 4;
  *   1. PLANEJAR (agente, temperatura 0): busca o que precisar com `lembrar`
  *      e termina com `decidir` (qual pista contar);
  *   2. ATUAR (temperatura ~0.7, streaming): a mesma fala da cadeia
- *      (`DEFAULT_SPEECH_PROMPT`, speech-v3). O agente não usa resumo de
- *      memória, e sem resumo a speech-v3 é idêntica à speech-v2: a comparação
- *      do eval:agent continua valendo.
+ *      (`DEFAULT_SPEECH_PROMPT`), sem resumo de memória. O eval:agent mede só
+ *      o passo 1 (planejar), então a versão da fala não muda a comparação.
  *
  * É uma alternativa à ChainedSuspectDialogue, comparada por eval
  * (pnpm eval:agent). Se o agente não terminar direito, a decisão segura é

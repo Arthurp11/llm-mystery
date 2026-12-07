@@ -6,6 +6,7 @@ import {
   type GenerateObjectRequest,
   type LlmClient,
   type LlmMessage,
+  type PrefillRequest,
   type ToolDefinition,
 } from '@mystery/ai';
 import type { CancelSignal } from '@mystery/application';
@@ -22,6 +23,26 @@ export interface OllamaClientOptions {
   readonly timeoutMs: number;
   /** Injetável para testar sem rede (o mesmo truque do ApiClient do jogo). */
   readonly fetchFn?: FetchFn;
+  /** Métricas de cada chamada, como o Ollama as reporta (para medir latência). */
+  readonly onUsage?: (usage: OllamaUsage) => void;
+}
+
+/**
+ * Para onde foi o tempo de uma chamada. O modelo trabalha em duas fases:
+ * LER o prompt (prefill, rápido por token) e GERAR a resposta (decode, um
+ * token por vez).
+ *
+ * ATENÇÃO: `promptTokens` é o tamanho do prompt INTEIRO, mesmo a parte que o
+ * Ollama reaproveitou do cache de prefixo (medido: o log interno mostra 125
+ * lidos, a API devolve 485). O efeito do cache aparece em `promptMs`.
+ */
+export interface OllamaUsage {
+  readonly promptTokens: number;
+  readonly promptMs: number;
+  readonly outputTokens: number;
+  readonly outputMs: number;
+  /** Tempo carregando o modelo na memória (só na 1ª chamada, com o modelo "frio"). */
+  readonly loadMs: number;
 }
 
 /** Uma resposta do /api/chat. No streaming, chega uma destas por linha, cada uma com um pedaço. */
@@ -29,6 +50,22 @@ const ChatChunkSchema = z.object({
   message: z.object({ content: z.string() }).optional(),
   done: z.boolean().optional(),
   error: z.string().optional(),
+  // Só na última linha (done: true). Durações em nanossegundos.
+  prompt_eval_count: z.number().optional(),
+  prompt_eval_duration: z.number().optional(),
+  eval_count: z.number().optional(),
+  eval_duration: z.number().optional(),
+  load_duration: z.number().optional(),
+});
+type ChatChunk = z.infer<typeof ChatChunkSchema>;
+
+const ms = (ns = 0) => ns / 1e6;
+const usageOf = (c: ChatChunk): OllamaUsage => ({
+  promptTokens: c.prompt_eval_count ?? 0,
+  promptMs: ms(c.prompt_eval_duration),
+  outputTokens: c.eval_count ?? 0,
+  outputMs: ms(c.eval_duration),
+  loadMs: ms(c.load_duration),
 });
 
 /**
@@ -74,8 +111,8 @@ export class OllamaClient implements LlmClient {
         request.signal,
       );
       content = stream
-        ? await readStream(res, request.onPartialJson!)
-        : contentOf(await res.json().catch(() => null));
+        ? await readStream(res, request.onPartialJson!, this.reportUsage)
+        : contentOf(await res.json().catch(() => null), this.reportUsage);
     } catch (cause) {
       throw this.failure(cause, request.signal);
     }
@@ -103,7 +140,36 @@ export class OllamaClient implements LlmClient {
     } catch (cause) {
       throw this.failure(cause, request.signal);
     }
+    const chunk = ChatChunkSchema.safeParse(json);
+    if (chunk.success) this.reportUsage(chunk.data);
     return turnOf(json);
+  }
+
+  private readonly reportUsage = (chunk: ChatChunk) => {
+    if (chunk.done && this.options.onUsage) this.options.onUsage(usageOf(chunk));
+  };
+
+  /**
+   * LER SEM RESPONDER: manda as mensagens e pede só 1 token (o mínimo que o
+   * Ollama aceita gerar). Ele lê o prompt inteiro e guarda no cache de prefixo;
+   * o próximo pedido que começar igual pula essa leitura. Sem `format`: a
+   * gramática do JSON não muda o prompt, só a geração, que aqui não interessa.
+   */
+  async prefill(request: PrefillRequest): Promise<void> {
+    try {
+      const res = await this.post(
+        {
+          messages: toOllamaMessages(request.messages),
+          stream: false,
+          options: { num_predict: 1 },
+        },
+        request.signal,
+      );
+      const chunk = ChatChunkSchema.safeParse(await res.json().catch(() => null));
+      if (chunk.success) this.reportUsage(chunk.data);
+    } catch (cause) {
+      throw this.failure(cause, request.signal);
+    }
   }
 
   /** Traduz qualquer falha para a língua do port (LlmError), menos o cancelamento. */
@@ -217,11 +283,12 @@ function parseLoose(text: string): unknown {
 }
 
 /** Texto gerado, numa resposta sem streaming. */
-function contentOf(json: unknown): string {
+function contentOf(json: unknown, onDone: (chunk: ChatChunk) => void): string {
   const chunk = ChatChunkSchema.safeParse(json);
   if (!chunk.success || !chunk.data.message) {
     throw new LlmError('Resposta do Ollama em formato inesperado');
   }
+  onDone(chunk.data);
   return chunk.data.message.content;
 }
 
@@ -230,7 +297,11 @@ function contentOf(json: unknown): string {
  * Os bytes chegam em blocos que NÃO respeitam as linhas: uma linha pode vir
  * cortada ao meio, por isso guardamos o resto no `buffer` até o próximo bloco.
  */
-async function readStream(res: Response, onPartial: (jsonSoFar: string) => void): Promise<string> {
+async function readStream(
+  res: Response,
+  onPartial: (jsonSoFar: string) => void,
+  onDone: (chunk: ChatChunk) => void,
+): Promise<string> {
   if (!res.body) throw new LlmError('Ollama não enviou o corpo do streaming');
   const decoder = new TextDecoder();
   let buffer = '';
@@ -252,6 +323,7 @@ async function readStream(res: Response, onPartial: (jsonSoFar: string) => void)
       content += piece;
       onPartial(content);
     }
+    onDone(chunk.data);
   };
 
   for await (const bytes of res.body) {

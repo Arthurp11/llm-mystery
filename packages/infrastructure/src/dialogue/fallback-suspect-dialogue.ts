@@ -3,6 +3,7 @@ import type {
   SuspectDialogueInput,
   SuspectDialogueOptions,
   SuspectDialogueOutput,
+  SuspectWarmUpInput,
 } from '@mystery/application';
 import { LlmError } from '@mystery/ai';
 import { anySignal } from '../shared/abort.js';
@@ -60,6 +61,19 @@ export class FallbackSuspectDialogue implements SuspectDialogue {
           : error,
       );
       return this.fallback.respond(input, options);
+    }
+  }
+
+  /**
+   * Aquecer é só otimização: se o LLM falhar aqui, não há plano B a acionar
+   * (a pergunta, quando vier, cai no roteiro normalmente). Como no `respond`,
+   * só falhas do LLM são engolidas; bugs nossos sobem.
+   */
+  async warmUp(input: SuspectWarmUpInput): Promise<void> {
+    try {
+      await this.primary.warmUp?.(input);
+    } catch (error) {
+      if (!(error instanceof LlmError)) throw error;
     }
   }
 }

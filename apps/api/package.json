@@ -16,6 +16,7 @@
     "eval:retrieval": "tsx src/scripts/eval-retrieval.ts",
     "eval:agent": "tsx src/scripts/eval-agent.ts",
     "eval:memory": "tsx src/scripts/eval-memory.ts",
+    "eval:latency": "tsx src/scripts/eval-latency.ts",
     "kb:search": "tsx src/scripts/search.ts"
   },
   "dependencies": {

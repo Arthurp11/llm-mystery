@@ -11,6 +11,7 @@ import {
 import { ExamineClue } from './examine-clue.js';
 import { InterrogateSuspect } from './interrogate-suspect.js';
 import { MakeAccusation } from './make-accusation.js';
+import { PrepareInterrogation } from './prepare-interrogation.js';
 import { StartInvestigation } from './start-investigation.js';
 
 /** Monta tudo como a API faria (um mini "composition root" de teste). */
@@ -25,6 +26,8 @@ function setup() {
     interrogate: new InterrogateSuspect({ cases, investigations, dialogue }),
     examine: new ExamineClue({ cases, investigations }),
     accuse: new MakeAccusation({ cases, investigations }),
+    prepare: new PrepareInterrogation({ cases, investigations, dialogue }),
+    cases,
   };
 }
 
@@ -283,5 +286,59 @@ describe('MakeAccusation', () => {
       ok: false,
       error: 'NOT_ENOUGH_CLUES',
     });
+  });
+});
+
+describe('PrepareInterrogation (aquecer enquanto o jogador digita)', () => {
+  it('hands the dialogue the same context a question would have, minus the question', async () => {
+    const { prepare, interrogate, dialogue, investigationId } = await started();
+    await interrogate.execute({ investigationId, suspectId: ids.loki, question: 'Onde estava?' });
+
+    const result = await prepare.execute({ investigationId, suspectId: ids.loki });
+    expect(result).toEqual({ ok: true, value: undefined });
+    expect(dialogue.warmUps).toHaveLength(1);
+    const { question, ...asked } = dialogue.calls[0]!;
+    void question;
+    expect(dialogue.warmUps[0]).toEqual({
+      ...asked,
+      history: [{ suspectId: ids.loki, question: 'Onde estava?', answer: 'Não sei de nada.' }],
+    });
+  });
+
+  it('changes nothing in the game: no question spent, nothing saved', async () => {
+    const { prepare, investigations, investigationId } = await started();
+    const before = JSON.stringify(investigations.saved.get(investigationId));
+    await prepare.execute({ investigationId, suspectId: ids.loki });
+    expect(JSON.stringify(investigations.saved.get(investigationId))).toBe(before);
+  });
+
+  it('rejects an unknown suspect or investigation', async () => {
+    const { prepare, investigationId } = await started();
+    expect(await prepare.execute({ investigationId, suspectId: SuspectId('odin') })).toEqual({
+      ok: false,
+      error: 'UNKNOWN_SUSPECT',
+    });
+    expect(
+      await prepare.execute({ investigationId: InvestigationId('x'), suspectId: ids.loki }),
+    ).toEqual({ ok: false, error: 'INVESTIGATION_NOT_FOUND' });
+  });
+
+  it('is fine with a dialogue that cannot warm up (the scripted one)', async () => {
+    const { cases, investigations, investigationId } = await started();
+    const noWarmUp = { respond: async () => ({ answer: 'x', revealedClueId: null }) };
+    const prepare = new PrepareInterrogation({ cases, investigations, dialogue: noWarmUp });
+    expect(await prepare.execute({ investigationId, suspectId: ids.loki })).toEqual({
+      ok: true,
+      value: undefined,
+    });
+  });
+
+  it('does not warm up when the game is over', async () => {
+    const { accuse, examine, prepare, dialogue, investigationId } = await started();
+    await examine.execute({ investigationId, clueId: ids.sceneClue });
+    await examine.execute({ investigationId, clueId: ids.otherSceneClue });
+    await accuse.execute({ investigationId, suspectId: ids.hodr, reasoning: 'Ele jogou o dardo.' });
+    await prepare.execute({ investigationId, suspectId: ids.loki });
+    expect(dialogue.warmUps).toHaveLength(0);
   });
 });

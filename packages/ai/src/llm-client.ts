@@ -80,6 +80,11 @@ export interface GenerateObjectRequest<S extends z.ZodType> {
   readonly signal?: CancelSignal;
 }
 
+export interface PrefillRequest {
+  readonly messages: readonly LlmMessage[];
+  readonly signal?: CancelSignal;
+}
+
 /**
  * PORT: "gere um objeto com este formato" ou "converse podendo pedir ferramentas".
  *
@@ -95,6 +100,12 @@ export interface LlmClient {
    * Não executa nada: só devolve os pedidos. Quem executa e repete é o agente.
    */
   chatWithTools(request: ChatWithToolsRequest): Promise<ChatTurn>;
+  /**
+   * LER SEM RESPONDER (opcional): o provedor processa estas mensagens e guarda
+   * o resultado no CACHE DE PREFIXO, sem gerar resposta. Um pedido seguinte que
+   * comece com o mesmo texto pula essa leitura. Quem não tem cache não implementa.
+   */
+  prefill?(request: PrefillRequest): Promise<void>;
 }
 
 /** Falha ao falar com o LLM (fora do ar, timeout, resposta fora do formato). */

@@ -54,6 +54,15 @@ export const InterrogateResponseSchema = z.object({
 export type InterrogateRequest = z.infer<typeof InterrogateRequestSchema>;
 export type InterrogateResponse = z.infer<typeof InterrogateResponseSchema>;
 
+/* ---------- POST /api/investigations/:id/interrogations/prepare ---------- */
+
+/**
+ * O jogador abriu a conversa com um suspeito: a API pode adiantar trabalho
+ * enquanto ele digita. Responde 204 (sem corpo). Não muda a partida.
+ */
+export const PrepareInterrogationRequestSchema = z.object({ suspectId: Slug });
+export type PrepareInterrogationRequest = z.infer<typeof PrepareInterrogationRequestSchema>;
+
 /* ---------- POST /api/investigations/:id/interrogations/stream (SSE) ---------- */
 
 /**

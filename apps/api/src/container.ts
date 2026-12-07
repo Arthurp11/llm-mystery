@@ -2,6 +2,7 @@ import {
   ExamineClue,
   InterrogateSuspect,
   MakeAccusation,
+  PrepareInterrogation,
   StartInvestigation,
   type SuspectDialogue,
 } from '@mystery/application';
@@ -24,6 +25,7 @@ import { createKnowledgeBase } from './knowledge.js';
 export interface Container {
   startInvestigation: StartInvestigation;
   interrogateSuspect: InterrogateSuspect;
+  prepareInterrogation: PrepareInterrogation;
   examineClue: ExamineClue;
   makeAccusation: MakeAccusation;
   /** Libera recursos (conexões com o banco). O servidor chama ao desligar. */
@@ -55,6 +57,7 @@ export function createContainerWith(dialogue: SuspectDialogue): Container {
   return {
     startInvestigation: new StartInvestigation({ cases, investigations, ids }),
     interrogateSuspect: new InterrogateSuspect({ cases, investigations, dialogue }),
+    prepareInterrogation: new PrepareInterrogation({ cases, investigations, dialogue }),
     examineClue: new ExamineClue({ cases, investigations }),
     makeAccusation: new MakeAccusation({ cases, investigations }),
     close: async () => {},

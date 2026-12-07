@@ -108,6 +108,67 @@ describe('OllamaClient', () => {
     expect(JSON.parse(fetchFn.mock.calls[0]![1]!.body as string).stream).toBe(true);
   });
 
+  it('reports the usage of each call (tokens read and generated, in ms), streaming or not', async () => {
+    const metrics = {
+      done: true,
+      prompt_eval_count: 350,
+      prompt_eval_duration: 1_800_000_000,
+      eval_count: 45,
+      eval_duration: 2_200_000_000,
+      load_duration: 5_000_000,
+    };
+    const usage = vi.fn();
+    const withUsage = (fetchFn: FetchFn) =>
+      new OllamaClient({
+        baseUrl: 'http://o',
+        model: 'm',
+        timeoutMs: 1000,
+        fetchFn,
+        onUsage: usage,
+      });
+    const expected = {
+      promptTokens: 350,
+      promptMs: 1800,
+      outputTokens: 45,
+      outputMs: 2200,
+      loadMs: 5,
+    };
+
+    const content = '{"fala":"Oi","pistaRevelada":null}';
+    await withUsage(
+      vi.fn<FetchFn>(() => Promise.resolve(Response.json({ message: { content }, ...metrics }))),
+    ).generateObject(request);
+    expect(usage).toHaveBeenLastCalledWith(expected);
+
+    const ndjson = `${JSON.stringify({ message: { content }, done: false })}\n${JSON.stringify({ message: { content: '' }, ...metrics })}\n`;
+    await withUsage(vi.fn<FetchFn>(() => Promise.resolve(new Response(ndjson)))).generateObject({
+      ...request,
+      onPartialJson: () => {},
+    });
+    expect(usage).toHaveBeenCalledTimes(2); // uma vez por chamada, só na linha final
+    expect(usage).toHaveBeenLastCalledWith(expected);
+  });
+
+  it('prefill: reads the prompt asking for a single token, with no `format`', async () => {
+    const fetchFn = vi.fn<FetchFn>(() =>
+      Promise.resolve(Response.json({ message: { content: 'O' }, done: true })),
+    );
+    await client(fetchFn).prefill({ messages: [{ role: 'system', content: 'Você é Loki.' }] });
+    const body = JSON.parse(fetchFn.mock.calls[0]![1]!.body as string);
+    expect(body).toMatchObject({
+      model: 'qwen3:8b',
+      messages: [{ role: 'system', content: 'Você é Loki.' }],
+      stream: false,
+      options: { num_predict: 1 },
+    });
+    expect(body.format).toBeUndefined();
+  });
+
+  it('prefill: a failure is an LlmError, like any other call', async () => {
+    const fetchFn = vi.fn<FetchFn>(() => Promise.reject(new TypeError('fetch failed')));
+    await expect(client(fetchFn).prefill({ messages: [] })).rejects.toBeInstanceOf(LlmError);
+  });
+
   it('turns an error line in the stream into LlmError', async () => {
     const fetchFn = vi.fn<FetchFn>(() =>
       Promise.resolve(new Response('{"error":"model ran out of memory"}\n')),

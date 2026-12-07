@@ -6,9 +6,11 @@ import type {
   SuspectDialogueInput,
   SuspectDialogueOptions,
   SuspectDialogueOutput,
+  SuspectWarmUpInput,
 } from '@mystery/application';
 import type { LlmClient, Sampling } from './llm-client.js';
 import type { ConversationMemory } from './memory/conversation-memory.js';
+import { Cancellation } from './shared/cancellation.js';
 import {
   CLASSIFIER_MAX_TOKENS,
   fieldDeltas,
@@ -70,6 +72,11 @@ export class ChainedSuspectDialogue implements SuspectDialogue {
   private readonly knowledgeLimit: number;
   private readonly memory?: ConversationMemory;
   private readonly recentTurns: number;
+  /** Aquecimentos em andamento, por suspeito (no máximo um de cada). */
+  private readonly warming = new Map<
+    string,
+    { key: string; work: Promise<void>; cancel: Cancellation }
+  >();
 
   constructor(
     private readonly llm: LlmClient,
@@ -94,19 +101,17 @@ export class ChainedSuspectDialogue implements SuspectDialogue {
     input: SuspectDialogueInput,
     options: SuspectDialogueOptions = {},
   ): Promise<SuspectDialogueOutput> {
-    // Pergunta nova tem prioridade: resumos pendentes saem da fila do modelo.
+    // Pergunta nova tem prioridade: o que não serve a ela sai da fila do modelo.
     this.memory?.cancelPending();
+    // O aquecimento DESTE suspeito fica: é a mesma leitura de que a pergunta precisa.
+    this.cancelWarmUps({ except: input.suspect.id });
     // Classificar e lembrar são INDEPENDENTES: rodam ao mesmo tempo.
     // A espera total é a da mais lenta, não a soma das duas.
     const [clue, knowledge] = await Promise.all([
       this.decideClue(input, options.signal),
       this.recall(input),
     ]);
-    // Memória: com o resumo das trocas antigas pronto, só as últimas vão literais.
-    // Sem ele (ainda preparando, ou sem memória), vai a janela literal de sempre.
-    const older = input.history.slice(0, -this.recentTurns);
-    const summary = older.length > 0 ? (this.memory?.lookup(input.suspect, older) ?? null) : null;
-    const window = summary ? this.recentTurns : this.historyWindow;
+    const { summary, window } = this.historyContext(input);
 
     const speech = await this.llm.generateObject({
       messages: this.speech.buildMessages(input, clue, window, knowledge, summary),
@@ -121,6 +126,66 @@ export class ChainedSuspectDialogue implements SuspectDialogue {
     // Jogador saiu? A troca não será gravada: não gaste o modelo resumindo-a.
     if (!options.signal?.aborted) this.prepareMemory(input, answer);
     return { answer, emotion: speech.emocao, revealedClueId: clue?.id ?? null };
+  }
+
+  /**
+   * AQUECER: o jogador abriu a conversa. O modelo já lê a parte dos dois prompts
+   * que não depende da pergunta (o fixo e o histórico) e guarda no cache de
+   * prefixo. Quando a pergunta chegar, só o resto (lembranças, tarefa) é lido.
+   * Sem cache no provedor (`prefill`), não há o que adiantar.
+   */
+  async warmUp(input: SuspectWarmUpInput): Promise<void> {
+    const prefill = this.llm.prefill?.bind(this.llm);
+    if (!prefill) return;
+
+    // O jogador abriu OUTRA conversa: o aquecimento anterior não serve mais.
+    this.cancelWarmUps({ except: input.suspect.id });
+    const key = JSON.stringify([input.suspect.id, input.history.length]);
+    const running = this.warming.get(input.suspect.id);
+    if (running?.key === key) return running.work; // o mesmo já está a caminho
+    running?.cancel.abort(new Error('Aquecimento substituído.'));
+
+    const { summary, window } = this.historyContext(input);
+    const prompts = [
+      // O classificador só roda se o suspeito tiver pistas (ver decideClue).
+      input.knownClues.length > 0 ? this.reveal.buildWarmUp?.(input) : undefined,
+      this.speech.buildWarmUp?.(input, window, summary),
+    ];
+    const cancel = new Cancellation();
+    const work = (async () => {
+      for (const messages of prompts) {
+        if (messages && !cancel.aborted) await prefill({ messages, signal: cancel });
+      }
+    })()
+      .catch((error: unknown) => {
+        if (!cancel.aborted) throw error; // cancelar não é falha
+      })
+      .finally(() => {
+        if (this.warming.get(input.suspect.id)?.cancel === cancel) {
+          this.warming.delete(input.suspect.id);
+        }
+      });
+    this.warming.set(input.suspect.id, { key, work, cancel });
+    return work;
+  }
+
+  private cancelWarmUps({ except }: { except: string }) {
+    for (const [suspectId, { cancel }] of this.warming) {
+      if (suspectId === except) continue;
+      cancel.abort(new Error('Aquecimento cancelado: o jogador mudou de conversa.'));
+      this.warming.delete(suspectId);
+    }
+  }
+
+  /**
+   * Quanto do histórico vai literal. Com o resumo das trocas antigas pronto
+   * (memória), só as últimas; sem ele, a janela de sempre. O aquecimento usa a
+   * MESMA conta: se divergir, o texto aquecido deixa de ser o começo do real.
+   */
+  private historyContext(input: SuspectWarmUpInput) {
+    const older = input.history.slice(0, -this.recentTurns);
+    const summary = older.length > 0 ? (this.memory?.lookup(input.suspect, older) ?? null) : null;
+    return { summary, window: summary ? this.recentTurns : this.historyWindow };
   }
 
   /**

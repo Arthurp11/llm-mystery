@@ -14,6 +14,9 @@ export interface SuspectDialogueInput {
   readonly knownClues: readonly Clue[];
 }
 
+/** O mesmo contexto da pergunta, antes de existir a pergunta (para aquecer). */
+export type SuspectWarmUpInput = Omit<SuspectDialogueInput, 'question'>;
+
 export interface SuspectDialogueOutput {
   readonly answer: string;
   /** Pista que a resposta revelou, se alguma. O domínio confere se é válida. */
@@ -49,4 +52,12 @@ export interface SuspectDialogue {
     input: SuspectDialogueInput,
     options?: SuspectDialogueOptions,
   ): Promise<SuspectDialogueOutput>;
+
+  /**
+   * AQUECER (opcional): o jogador abriu a conversa e ainda está digitando.
+   * Quem implementa pode adiantar o trabalho que não depende da pergunta
+   * (ex.: o LLM ler a parte fixa do prompt). É só otimização: nada muda na
+   * resposta, e quem não precisa (o roteiro fixo) simplesmente não implementa.
+   */
+  warmUp?(input: SuspectWarmUpInput): Promise<void>;
 }

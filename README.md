@@ -79,6 +79,7 @@ pnpm eval:reveal                         # acurácia do classificador de pistas
 pnpm eval:retrieval                      # qualidade da busca (hit@k, MRR)
 pnpm eval:agent                          # agente com tool calling × cadeia fixa
 pnpm eval:memory                         # repetição: histórico literal × resumo
+pnpm eval:latency                        # tempo até a 1ª palavra (cache de prefixo)
 ```
 
 Abra http://localhost:5173.

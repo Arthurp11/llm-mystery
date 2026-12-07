@@ -17,6 +17,7 @@ import type {
   SuspectDialogueInput,
   SuspectDialogueOptions,
   SuspectDialogueOutput,
+  SuspectWarmUpInput,
 } from '../ports/suspect-dialogue.js';
 
 export class FakeCaseRepository implements MysteryCaseRepository {
@@ -58,6 +59,7 @@ export class SequentialIds implements IdGenerator {
 /** Dublê que grava o que recebeu e devolve uma resposta programada. */
 export class ScriptedDialogue implements SuspectDialogue {
   readonly calls: SuspectDialogueInput[] = [];
+  readonly warmUps: SuspectWarmUpInput[] = [];
   constructor(
     public reply: SuspectDialogueOutput = { answer: 'Não sei de nada.', revealedClueId: null },
   ) {}
@@ -67,5 +69,9 @@ export class ScriptedDialogue implements SuspectDialogue {
     this.calls.push(input);
     for (const word of this.reply.answer.split(/(?<= )/)) options?.onAnswerDelta?.(word);
     return this.reply;
+  }
+
+  async warmUp(input: SuspectWarmUpInput) {
+    this.warmUps.push(input);
   }
 }

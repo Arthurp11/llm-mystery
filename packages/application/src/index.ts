@@ -12,5 +12,6 @@ export type * from './errors.js';
 export * from './views.js';
 export * from './use-cases/start-investigation.js';
 export * from './use-cases/interrogate-suspect.js';
+export * from './use-cases/prepare-interrogation.js';
 export * from './use-cases/examine-clue.js';
 export * from './use-cases/make-accusation.js';

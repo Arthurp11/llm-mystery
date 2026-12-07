@@ -5,6 +5,7 @@ import {
   type ChatWithToolsRequest,
   type GenerateObjectRequest,
   type LlmClient,
+  type PrefillRequest,
 } from '../llm-client.js';
 
 /**
@@ -15,12 +16,18 @@ export class FakeLlmClient implements LlmClient {
   readonly requests: GenerateObjectRequest<z.ZodType>[] = [];
   /** Os pedidos com ferramentas, com uma CÓPIA das mensagens (o agente continua mexendo na lista). */
   readonly toolRequests: ChatWithToolsRequest[] = [];
+  /** O que foi mandado "ler sem responder" (aquecimento do cache). */
+  readonly prefills: PrefillRequest[] = [];
 
   constructor(
     private readonly replies: unknown[],
     /** Vezes roteirizadas do modelo no tool calling, na ordem. */
     private readonly turns: ChatTurn[] = [],
   ) {}
+
+  async prefill(request: PrefillRequest): Promise<void> {
+    this.prefills.push(request);
+  }
 
   async chatWithTools(request: ChatWithToolsRequest): Promise<ChatTurn> {
     this.toolRequests.push({ ...request, messages: [...request.messages] });

@@ -5,6 +5,7 @@ import {
   AccuseRequestSchema,
   ExamineRequestSchema,
   InterrogateRequestSchema,
+  PrepareInterrogationRequestSchema,
   StartInvestigationRequestSchema,
   type AccuseResponse,
   type ExamineResponse,
@@ -48,6 +49,24 @@ export async function investigationRoutes(api: FastifyInstance, container: Conta
       question: body.question,
     });
     return send<InterrogateResponse>(reply, result);
+  });
+
+  /**
+   * O jogador abriu a conversa: o diálogo adianta o que não depende da pergunta
+   * (aquece o cache do LLM) enquanto ele digita. 204: não há o que devolver.
+   */
+  api.post<IdParams>('/investigations/:id/interrogations/prepare', async (request, reply) => {
+    const investigationId = parseInvestigationId(request.params.id, reply);
+    if (!investigationId) return reply;
+    const body = parseBody(PrepareInterrogationRequestSchema, request.body, reply);
+    if (!body) return reply;
+
+    const result = await container.prepareInterrogation.execute({
+      investigationId,
+      suspectId: SuspectId(body.suspectId),
+    });
+    if (result.ok) return reply.code(204).send();
+    return reply.code(statusFor(result.error)).send({ error: result.error });
   });
 
   /**

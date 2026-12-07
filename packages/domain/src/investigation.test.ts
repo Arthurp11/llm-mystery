@@ -34,6 +34,35 @@ describe('Investigation', () => {
     expect(inv.remainingQuestions).toBe(INVESTIGATION_RULES.maxInterrogations);
   });
 
+  describe('checkCanTalkTo (antes de existir a pergunta)', () => {
+    it('returns the suspect while the game is open and questions remain', () => {
+      expect(inv.checkCanTalkTo(mysteryCase, ids.loki)).toMatchObject({
+        ok: true,
+        value: { id: ids.loki },
+      });
+    });
+
+    it('rejects an unknown suspect, no questions left and a closed game', () => {
+      expect(inv.checkCanTalkTo(mysteryCase, SuspectId('odin'))).toEqual({
+        ok: false,
+        error: 'UNKNOWN_SUSPECT',
+      });
+      for (let i = 0; i < INVESTIGATION_RULES.maxInterrogations; i++) ask(inv);
+      expect(inv.checkCanTalkTo(mysteryCase, ids.loki)).toEqual({
+        ok: false,
+        error: 'NO_QUESTIONS_LEFT',
+      });
+
+      const other = Investigation.start(InvestigationId('inv-2'), mysteryCase);
+      discoverTwoClues(other);
+      other.accuse(mysteryCase, { suspectId: ids.hodr, reasoning: 'Foi ele.' });
+      expect(other.checkCanTalkTo(mysteryCase, ids.loki)).toEqual({
+        ok: false,
+        error: 'INVESTIGATION_CLOSED',
+      });
+    });
+  });
+
   describe('interrogate', () => {
     it('records the question and spends one question', () => {
       expect(ask(inv)).toEqual({ ok: true, value: { newClue: null } });

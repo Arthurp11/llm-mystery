@@ -6,10 +6,11 @@ import type { SpeechPrompt } from './speech-prompt.js';
 import { speechPromptV1 } from './speech-v1.js';
 import { speechPromptV2 } from './speech-v2.js';
 import { speechPromptV3 } from './speech-v3.js';
+import { speechPromptV4 } from './speech-v4.js';
 
 export type { RevealPrompt } from './reveal-prompt.js';
 export type { SpeechPrompt } from './speech-prompt.js';
-export { revealPromptV1, revealPromptV2, speechPromptV2, speechPromptV3 };
+export { revealPromptV1, revealPromptV2, speechPromptV2, speechPromptV3, speechPromptV4 };
 export * from './speech-v1.js';
 
 /** Versões publicadas do classificador, por nome. */
@@ -26,7 +27,8 @@ export const SPEECH_PROMPTS: Readonly<Record<string, SpeechPrompt>> = {
   [speechPromptV1.version]: speechPromptV1,
   [speechPromptV2.version]: speechPromptV2,
   [speechPromptV3.version]: speechPromptV3,
+  [speechPromptV4.version]: speechPromptV4,
 };
 
-/** A fala em uso no jogo (v3 = conhecimento + resumo das trocas antigas). */
-export const DEFAULT_SPEECH_PROMPT: SpeechPrompt = speechPromptV3;
+/** A fala em uso no jogo (v4 = v3 reordenada: o fixo primeiro, para o cache de prefixo). */
+export const DEFAULT_SPEECH_PROMPT: SpeechPrompt = speechPromptV4;

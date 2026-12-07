@@ -85,6 +85,26 @@ describe('Investigations API', () => {
     });
   });
 
+  it('prepares an interrogation (warm-up) without spending a question', async () => {
+    const { post, interrogate } = await startGame();
+    const res = await post('interrogations/prepare', { suspectId: 'loki' });
+    expect(res.statusCode).toBe(204);
+    expect(res.body).toBe('');
+
+    const asked = InterrogateResponseSchema.parse(
+      (await interrogate('loki', 'Onde você estava?')).json(),
+    );
+    const { game } = await startGame();
+    expect(asked.remainingQuestions).toBe(game.maxQuestions - 1);
+  });
+
+  it('422 when preparing to talk to someone who is not a suspect', async () => {
+    const { post } = await startGame();
+    const res = await post('interrogations/prepare', { suspectId: 'odin' });
+    expect(res.statusCode).toBe(422);
+    expect(res.json()).toEqual({ error: 'UNKNOWN_SUSPECT' });
+  });
+
   describe('errors (Result → HTTP status)', () => {
     it('400 for a body that breaks the contract', async () => {
       const { post } = await startGame();

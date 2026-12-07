@@ -1,6 +1,6 @@
-import type { CancelSignal } from '@mystery/application';
 import type { Interrogation, Suspect } from '@mystery/domain';
 import type { LlmClient } from '../llm-client.js';
+import { Cancellation } from '../shared/cancellation.js';
 import { buildSummaryMessages, summarySchema } from '../prompts/memory/summary-v1.js';
 
 type Exchange = Pick<Interrogation, 'question' | 'answer'>;
@@ -101,32 +101,6 @@ export class ConversationMemory {
       // Map guarda a ordem de inserção: o primeiro é o mais antigo.
       this.summaries.delete(this.summaries.keys().next().value!);
     }
-  }
-}
-
-/**
- * Um CancelSignal feito à mão. O pacote `ai` é puro (sem `AbortController`,
- * que é da plataforma), mas só precisa da FORMA do port; a infraestrutura a
- * converte num AbortSignal de verdade para o `fetch`.
- */
-class Cancellation implements CancelSignal {
-  aborted = false;
-  reason: unknown = undefined;
-  private listeners: (() => void)[] = [];
-
-  throwIfAborted(): void {
-    if (this.aborted) throw this.reason;
-  }
-
-  addEventListener(_type: 'abort', listener: () => void): void {
-    this.listeners.push(listener);
-  }
-
-  abort(reason: unknown): void {
-    if (this.aborted) return;
-    this.aborted = true;
-    this.reason = reason;
-    this.listeners.splice(0).forEach((listener) => listener());
   }
 }
 

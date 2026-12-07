@@ -450,6 +450,9 @@ export class HallScene extends Scene {
   private openDialogue(suspectId: string): void {
     const suspect = this.session.suspect(suspectId);
     if (!suspect) return;
+    // Enquanto o jogador lê e digita, a API já aquece o LLM para este suspeito.
+    // Sem esperar e sem tratar erro: é só otimização (a pergunta funciona igual sem ela).
+    void this.ctx.api.prepareInterrogation(this.session.investigationId, suspectId);
     this.ctx.ui.openDialogue({
       suspect,
       portrait: this.theme.characters[suspectId]?.portrait,

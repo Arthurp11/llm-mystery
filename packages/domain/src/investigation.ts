@@ -134,6 +134,24 @@ export class Investigation {
   // ---------- Comandos ----------
 
   /**
+   * Checa se ainda dá para conversar com este suspeito, ANTES de existir uma
+   * pergunta: partida aberta, suspeito do caso, perguntas sobrando.
+   * (Usado para adiantar trabalho quando o jogador abre a conversa.)
+   */
+  checkCanTalkTo(
+    mysteryCase: MysteryCase,
+    suspectId: SuspectId,
+  ): Result<Suspect, InvestigationError> {
+    const open = this.ensureOpenFor(mysteryCase);
+    if (!open.ok) return open;
+
+    const suspect = mysteryCase.findSuspect(suspectId);
+    if (!suspect) return err('UNKNOWN_SUSPECT');
+    if (this.remainingQuestions <= 0) return err('NO_QUESTIONS_LEFT');
+    return ok(suspect);
+  }
+
+  /**
    * Checa se a pergunta é permitida SEM registrar nada.
    *
    * Existe separado de `interrogate` por um motivo prático: o caso de uso
@@ -145,11 +163,10 @@ export class Investigation {
     suspectId: SuspectId,
     question: string,
   ): Result<Suspect, InvestigationError> {
-    const open = this.ensureOpenFor(mysteryCase);
-    if (!open.ok) return open;
-
-    const suspect = mysteryCase.findSuspect(suspectId);
-    if (!suspect) return err('UNKNOWN_SUSPECT');
+    // As regras de "ainda dá para conversar" ficam num lugar só.
+    const talk = this.checkCanTalkTo(mysteryCase, suspectId);
+    if (!talk.ok) return talk;
+    const suspect = talk.value;
 
     // Normaliza UMA vez e usa para tudo: "?" ou "🤔" sozinhos não têm conteúdo.
     const normalized = normalizeQuestion(question);
@@ -157,7 +174,6 @@ export class Investigation {
     if (question.trim().length > INVESTIGATION_RULES.maxQuestionLength) {
       return err('QUESTION_TOO_LONG');
     }
-    if (this.remainingQuestions <= 0) return err('NO_QUESTIONS_LEFT');
 
     const alreadyAsked = this.historyWith(suspectId).some(
       (past) => normalizeQuestion(past.question) === normalized,

@@ -82,4 +82,34 @@ describe('FallbackSuspectDialogue', () => {
     await expect(promise).rejects.toThrow('jogador saiu');
     expect(fallback.respond).not.toHaveBeenCalled();
   });
+
+  describe('warmUp', () => {
+    const warming = (warmUp: () => Promise<void>): SuspectDialogue => ({
+      ...answering('x'),
+      warmUp,
+    });
+
+    it('passes the warm-up on to the primary', async () => {
+      const warmUp = vi.fn(() => Promise.resolve());
+      await new FallbackSuspectDialogue(warming(warmUp), answering('r')).warmUp(input);
+      expect(warmUp).toHaveBeenCalledWith(input);
+    });
+
+    it('swallows LLM failures (it is only an optimization) but not bugs', async () => {
+      const llmDown = warming(() => Promise.reject(new LlmError('Ollama fora')));
+      await expect(
+        new FallbackSuspectDialogue(llmDown, answering('r')).warmUp(input),
+      ).resolves.toBe(undefined);
+      const bug = warming(() => Promise.reject(new TypeError('bug')));
+      await expect(new FallbackSuspectDialogue(bug, answering('r')).warmUp(input)).rejects.toThrow(
+        TypeError,
+      );
+    });
+
+    it('is fine when the primary cannot warm up', async () => {
+      await expect(
+        new FallbackSuspectDialogue(answering('x'), answering('r')).warmUp(input),
+      ).resolves.toBeUndefined();
+    });
+  });
 });

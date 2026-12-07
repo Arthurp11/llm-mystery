@@ -24,6 +24,27 @@ describe('ApiClient', () => {
     });
   });
 
+  it('prepares an interrogation: 204 with no body is a success', async () => {
+    const fetchFn = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })));
+    const client = new ApiClient('/api', fetchFn);
+    expect(await client.prepareInterrogation('inv 1', 'loki')).toEqual({
+      ok: true,
+      data: undefined,
+    });
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/investigations/inv%201/interrogations/prepare',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ suspectId: 'loki' }) }),
+    );
+  });
+
+  it('prepareInterrogation never throws, even offline', async () => {
+    const client = new ApiClient('/api', () => Promise.reject(new TypeError('offline')));
+    expect(await client.prepareInterrogation('i', 'loki')).toEqual({
+      ok: false,
+      error: 'NETWORK_ERROR',
+    });
+  });
+
   it('returns the API error code', async () => {
     const client = new ApiClient('/api', () => json(409, { error: 'NOT_ENOUGH_CLUES' }));
     expect(await client.accuse('i', 'loki', 'x')).toEqual({ ok: false, error: 'NOT_ENOUGH_CLUES' });

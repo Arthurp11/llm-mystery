@@ -8,6 +8,7 @@ import type {
 } from '@mystery/application';
 import { buildCase, ids } from '@mystery/domain/testing';
 import { ChainedSuspectDialogue } from './chained-suspect-dialogue.js';
+import { ConversationMemory } from './memory/conversation-memory.js';
 import { CLASSIFIER_MAX_TOKENS, SPEECH_MAX_TOKENS } from './npc-defaults.js';
 import { revealPromptV1, speechPromptV1 } from './prompts/chained/index.js';
 import { FakeLlmClient } from './testing/fake-llm-client.js';
@@ -154,13 +155,15 @@ describe('ChainedSuspectDialogue', () => {
       ]);
     });
 
-    it('puts the memories in the speech prompt, before the rules and the task', async () => {
+    it('puts the memories in the speech prompt, after the fixed rules and before the task', async () => {
       const llm = new FakeLlmClient([reveals, speech]);
       await new ChainedSuspectDialogue(llm, { knowledge: remembering().kb }).respond(input());
       const system = speechPrompt(llm);
       const at = system.indexOf('- Como Höðr percebe Asgard: Reconhece cada deus pelos passos.');
       expect(at).toBeGreaterThan(system.indexOf('O QUE VOCÊ SABE'));
-      expect(at).toBeLessThan(system.indexOf('COMO RESPONDER'));
+      // speech-v4: regras fixas primeiro (cache de prefixo), lembranças no fim, antes da tarefa.
+      expect(at).toBeGreaterThan(system.indexOf('COMO RESPONDER'));
+      expect(at).toBeLessThan(system.indexOf('SUA TAREFA NESTA RESPOSTA'));
       expect(system).not.toContain('Criado para o jogo'); // lembrança, não citação
     });
 
@@ -206,6 +209,153 @@ describe('ChainedSuspectDialogue', () => {
         speech: speechPromptV1,
       }).respond(input());
       expect(speechPrompt(llm)).not.toContain(memory.content);
+    });
+  });
+
+  describe('warmUp (aquecer o cache enquanto o jogador digita)', () => {
+    const history = [
+      { suspectId: hodr.id, question: 'Você estava lá?', answer: 'Estava, junto aos outros.' },
+    ];
+    const knowledge: KnowledgeBase = {
+      search: async () => [
+        { id: 'k', title: 'Doc — Asgard', content: 'Lembrança.', source: 's', score: 1 },
+      ],
+    };
+
+    it('reads ahead EXACTLY the beginning that the real prompts will have', async () => {
+      // O cache de prefixo só ajuda se o texto aquecido for um começo do prompt de verdade.
+      const llm = new FakeLlmClient([reveals, speech]);
+      const dialogue = new ChainedSuspectDialogue(llm, { knowledge });
+      const { question, ...withoutQuestion } = input({ history });
+      void question;
+
+      await dialogue.warmUp(withoutQuestion);
+      await dialogue.respond(input({ history }));
+
+      const warmed = llm.prefills.map((p) => p.messages[0]!.content);
+      const real = llm.requests.map((r) => r.messages[0]!.content); // [classificador, fala]
+      expect(warmed).toHaveLength(2);
+      warmed.forEach((prefix, i) => expect(real[i]!.startsWith(prefix)).toBe(true));
+      // ...e é a parte grande: as regras e o histórico entram no aquecimento da fala.
+      expect(warmed[1]).toContain('COMO RESPONDER');
+      expect(warmed[1]).toContain('Estava, junto aos outros.');
+      expect(warmed.join()).not.toContain('Quem guiou sua mão?');
+    });
+
+    it('does nothing when the provider has no prefix cache (no `prefill`)', async () => {
+      const llm = new FakeLlmClient([]);
+      const noCache = {
+        generateObject: llm.generateObject.bind(llm),
+        chatWithTools: llm.chatWithTools.bind(llm),
+      };
+      await expect(
+        new ChainedSuspectDialogue(noCache).warmUp({ ...input(), history: [] }),
+      ).resolves.toBeUndefined();
+    });
+
+    it('skips prompt versions that were not ordered for the cache (v1 has no warm-up)', async () => {
+      const llm = new FakeLlmClient([]);
+      await new ChainedSuspectDialogue(llm, {
+        reveal: revealPromptV1,
+        speech: speechPromptV1,
+      }).warmUp({ ...input(), history: [] });
+      expect(llm.prefills).toHaveLength(0);
+    });
+  });
+
+  describe('warmUp: a fila do modelo é uma só', () => {
+    /** Um LLM cujo `prefill` só termina quando cancelado (um aquecimento na fila). */
+    const queued = () => {
+      const fake = new FakeLlmClient([keepsQuiet, speech, keepsQuiet, speech]);
+      const prefills: { suspect: string; signal: CancelSignal }[] = [];
+      const llm = {
+        generateObject: fake.generateObject.bind(fake),
+        chatWithTools: fake.chatWithTools.bind(fake),
+        prefill: (request: { messages: readonly { content: string }[]; signal?: CancelSignal }) =>
+          new Promise<void>((_, reject) => {
+            const suspect = request.messages[0]!.content.match(/Você é (\S+),|interrogando (\S+),/);
+            prefills.push({
+              suspect: suspect?.[1] ?? suspect?.[2] ?? '?',
+              signal: request.signal!,
+            });
+            request.signal!.addEventListener('abort', () => reject(request.signal!.reason));
+          }),
+      };
+      return { llm, prefills };
+    };
+    const loki = mysteryCase.findSuspect(ids.loki)!;
+    const warmInput = (suspect = hodr) => {
+      const { question, ...rest } = input({
+        suspect,
+        knownClues: mysteryCase.testimonyCluesOf(suspect.id),
+      });
+      void question;
+      return rest;
+    };
+
+    it('opening another conversation cancels the previous warm-up (the player moved on)', async () => {
+      const { llm, prefills } = queued();
+      const dialogue = new ChainedSuspectDialogue(llm);
+      const first = dialogue.warmUp(warmInput(hodr));
+      void dialogue.warmUp(warmInput(loki));
+      await first; // cancelado: termina sem erro
+      expect(prefills[0]!.signal.aborted).toBe(true);
+      expect(prefills.at(-1)!.signal.aborted).toBe(false);
+    });
+
+    it('opening the same conversation again does not queue a second warm-up', async () => {
+      const { llm, prefills } = queued();
+      const dialogue = new ChainedSuspectDialogue(llm);
+      void dialogue.warmUp(warmInput(hodr));
+      void dialogue.warmUp(warmInput(hodr));
+      await Promise.resolve();
+      expect(prefills).toHaveLength(1);
+    });
+
+    it("a question cancels other suspects' warm-ups, but keeps its own (it is the same reading)", async () => {
+      const { llm, prefills } = queued();
+      const dialogue = new ChainedSuspectDialogue(llm);
+      void dialogue.warmUp(warmInput(loki));
+      await dialogue.respond(
+        input({ suspect: loki, knownClues: mysteryCase.testimonyCluesOf(loki.id) }),
+      );
+      expect(prefills[0]!.signal.aborted).toBe(false);
+
+      void dialogue.warmUp(warmInput(hodr)); // cancela o do Loki (mudou de conversa)
+      await dialogue.respond(
+        input({ suspect: loki, knownClues: mysteryCase.testimonyCluesOf(loki.id) }),
+      );
+      expect(prefills.at(-1)!.signal.aborted).toBe(true); // o do Höðr: a pergunta é para o Loki
+    });
+
+    it('does not warm the classifier for a suspect with no clues (it never runs)', async () => {
+      const llm = new FakeLlmClient([]);
+      await new ChainedSuspectDialogue(llm).warmUp({ ...warmInput(hodr), knownClues: [] });
+      expect(llm.prefills).toHaveLength(1);
+      expect(llm.prefills[0]!.messages[0]!.content).toContain('COMO RESPONDER'); // só a fala
+    });
+
+    it('with memory on, warms the same history the question will use (summary + recent turns)', async () => {
+      const history = ['P1', 'P2', 'P3', 'P4'].map((q) => ({
+        suspectId: hodr.id,
+        question: `${q}?`,
+        answer: `R${q}.`,
+      }));
+      const llm = new FakeLlmClient([{ resumo: 'Höðr negou tudo.' }, reveals, speech]);
+      const memory = new ConversationMemory(llm);
+      await memory.prepare(hodr, history.slice(0, 2)); // o resumo das 2 antigas está pronto
+      const dialogue = new ChainedSuspectDialogue(llm, { memory });
+
+      const { question, ...withoutQuestion } = input({ history });
+      void question;
+      await dialogue.warmUp(withoutQuestion);
+      await dialogue.respond(input({ history }));
+
+      const warmedSpeech = llm.prefills.at(-1)!.messages[0]!.content;
+      // a fala é a única chamada criativa (temperatura > 0); depois dela vem o resumo da próxima
+      const realSpeech = llm.requests.find((r) => r.temperature > 0)!.messages[0]!.content;
+      expect(warmedSpeech).toContain('Höðr negou tudo.');
+      expect(realSpeech.startsWith(warmedSpeech)).toBe(true);
     });
   });
 });

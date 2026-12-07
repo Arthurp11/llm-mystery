@@ -15,6 +15,7 @@ RAG=off pnpm ask tyr "..."                   # sem a memória, para comparar
 REVEAL=reveal-v1 pnpm eval:reveal            # classificador antigo, para comparar
 pnpm eval:agent                              # agente com tool calling × cadeia
 pnpm eval:memory                             # repetição: janela literal × resumo
+pnpm eval:latency                            # tempo até a 1ª palavra (WARMUP=off para comparar)
 MEMORY=on pnpm ask loki "..." "..." "..."    # conversa com memória por resumo
 ```
 
@@ -29,7 +30,7 @@ MEMORY=on pnpm ask loki "..." "..." "..."    # conversa com memória por resumo
 | 3   | Vazamento do segredo                 | Resolvida por privilégio mínimo                  |
 | 4   | Repetição e bordões                  | Medida: bordões raros; resta depoimento repetido |
 | 5   | Erros de português e invenções       | Invenções reduzidas pelo RAG; o resto, aberto    |
-| 6   | Latência de 5 a 12 s por pergunta    | Mitigada com streaming                           |
+| 6   | Latência até a 1ª palavra            | Medida: **9,5 → 5,6 s** (cache de prefixo)       |
 | 7   | Um jogador por vez                   | Aceita (é um servidor local)                     |
 | 8   | A busca não liga ideias distantes    | Aberta (medida: 98% de hit@3)                    |
 | 9   | O modelo ignora o trecho encontrado  | Aberta                                           |
@@ -143,19 +144,73 @@ O prompt `speech-v2` também ganhou a regra "se a resposta não estiver no que v
 
 ## 6. Latência
 
-**Sintoma.** São de 5 a 12 s por pergunta. A primeira, com o modelo "frio", leva ~13 s.
+**Sintoma.** Jogando, a fala só começa a aparecer ~8 s depois da pergunta, e termina em ~10 s.
+
+**Medido** com `pnpm eval:latency`: 8 perguntas variadas (Loki e Tyr), pelo mesmo caminho do jogo (cadeia + RAG + streaming). O modelo já estava carregado, e o cache foi zerado no início.
+
+| speech-v3 (antes)       | Leitura do classificador | Leitura da fala | **1ª palavra** | Total  |
+| ----------------------- | ------------------------ | --------------- | -------------- | ------ |
+| 1ª pergunta ao suspeito | 2,0 s                    | 5,0 s           | **9,5 s**      | 10,9 s |
+| perguntas seguintes     | 0,6 s                    | 4,3 s           | **7,4 s**      | 9,4 s  |
 
 **Causas** (medidas no log do Ollama):
 
-- **Ler o prompt é o mais caro:** ~16 ms por token. Um prompt de 490 tokens leva ~8 s antes da primeira palavra.
-- A cadeia faz duas chamadas, com prompts diferentes. O Ollama reaproveita o processamento quando o começo do prompt é igual (_prefix cache_), mas, alternando dois prompts, o aproveitamento é parcial.
-- O MacBook Air não tem ventoinha: a geração caiu de ~16 para ~9 tokens/s depois de uso contínuo (_thermal throttling_).
+- **Ler o prompt custa mais que gerar a resposta.** O modelo lê ~190 tokens/s (_prefill_), mas gera só ~19 tokens/s (_decode_). As falas são curtas (~45 tokens, ~2,2 s), e o prompt da fala tem ~1.000 tokens (~5 s).
+- **A cadeia é sequencial:** a fala só começa depois que o classificador decide a pista.
+- **O cache de prefixo quase não ajudava a fala.** O Ollama guarda o processamento dos últimos prompts e, se o próximo começa igual, pula essa parte. O cache vale só até o **primeiro** trecho diferente. No prompt da fala, as regras fixas (~250 tokens) vinham **depois** do histórico e das lembranças, que mudam a cada pergunta. Resultado: só ~310 tokens reaproveitados, ~740 relidos (log: `cached n_tokens = 310`).
+- **O classificador já se beneficiava:** a parte fixa (instruções, pistas, exemplos) vem primeiro. Da 2ª pergunta em diante, ele lê só ~125 tokens (0,6 s em vez de 2,0 s).
+- **Cuidado ao medir:** o `prompt_eval_count` da API do Ollama conta o prompt **inteiro**, inclusive o que veio do cache. O efeito do cache aparece no **tempo** de leitura (`prompt_eval_duration`), não na contagem.
+- O MacBook Air não tem ventoinha: em uso contínuo, a velocidade cai (_thermal throttling_). Compare tempos só dentro da mesma rodada.
 
 **O que fizemos.**
 
 - **Streaming:** a fala aparece enquanto é gerada.
 - Desligamos o "pensamento" do Qwen 3 (`think: false`).
 - O classificador gera poucas palavras.
+- **speech-v4: o prompt da fala em ordem de estabilidade.** O conteúdo é o mesmo da v3 (um teste garante), mas o que é fixo por suspeito (quem é, caso, personalidade, regras) vem primeiro. Depois vem o que só cresce no fim (histórico) e, por último, o que muda a cada pergunta (lembranças e tarefa). Outro teste garante que duas perguntas diferentes compartilham o início inteiro, regras incluídas.
+
+| speech-v4 (depois)      | Leitura do classificador | Leitura da fala      | **1ª palavra**         | Total              |
+| ----------------------- | ------------------------ | -------------------- | ---------------------- | ------------------ |
+| 1ª pergunta ao suspeito | 1,9 s                    | 4,9 s                | **9,4 s**              | 10,8 s             |
+| perguntas seguintes     | 0,6 s                    | 2,9 s (antes: 4,3 s) | **6,0 s** (antes: 7,4) | 8,2 s (antes: 9,4) |
+
+O cache da fala passou de ~310 para 450–660 tokens reaproveitados. O que ainda é lido (~500 tokens) é quase todo **lembranças do RAG** (3 trechos, ~350–400 tokens): elas mudam com a pergunta, então não vêm do cache. A **1ª pergunta** a cada suspeito não melhora, porque ainda não há nada no cache.
+
+- **Aquecer ao abrir a conversa.** Quando o jogador abre o diálogo, o jogo chama `POST /interrogations/prepare`. A API manda o Ollama ler só a parte do prompt que não depende da pergunta (`LlmClient.prefill`: lê e gera 1 token), e faz isso enquanto o jogador digita. A pergunta chega e encontra o cache pronto. Um teste garante que o texto aquecido é exatamente o começo dos prompts reais; sem isso, o cache não acerta.
+
+| speech-v4 + aquecimento | Leitura do classificador | Leitura da fala    | **1ª palavra**         | Total               |
+| ----------------------- | ------------------------ | ------------------ | ---------------------- | ------------------- |
+| 1ª pergunta ao suspeito | 0,2 s (antes: 2,0)       | 2,8 s (antes: 5,0) | **5,6 s** (antes: 9,5) | 7,5 s (antes: 10,9) |
+
+O aquecimento leva ~5 s, mas roda enquanto o jogador lê e digita. A tabela acima supõe que ele digita por mais de ~5 s. E se ele perguntar logo? `WARMUP=quick pnpm eval:latency` pergunta 1,5 s depois de abrir a conversa, com o aquecimento ainda na fila:
+
+| 1ª pergunta ao suspeito, até a 1ª palavra | Tempo     |
+| ----------------------------------------- | --------- |
+| sem aquecimento                           | 9,5 s     |
+| jogador rápido (pergunta após 1,5 s)      | **8,3 s** |
+| jogador que digita por ~5 s ou mais       | **5,6 s** |
+
+Mesmo no pior caso, o aquecimento não atrapalha: a pergunta espera o que falta dele, mas é a mesma leitura que ela faria, já começada. Pela API real, a 1ª pergunta levou **6,2 s com aquecimento e 11,2 s sem**.
+
+**Para não encher a fila** (o Ollama local atende um pedido por vez):
+
+- abrir a conversa com outro suspeito **cancela** o aquecimento anterior, porque o jogador mudou de ideia;
+- abrir de novo a mesma conversa não enfileira um segundo aquecimento;
+- uma pergunta cancela os aquecimentos de **outros** suspeitos, mas mantém o do mesmo suspeito, que é exatamente a leitura de que ela precisa;
+- o classificador só é aquecido se o suspeito tiver pistas (sem pistas, ele nem roda);
+- com `MEMORY=on`, o aquecimento usa a mesma conta de resumo e janela da pergunta, senão o texto aquecido deixaria de ser o começo do real.
+
+**Resumo do ganho** (até a 1ª palavra): **9,5 → 5,6 s** na 1ª pergunta a cada suspeito e **7,4 → 6,0 s** nas seguintes.
+
+**Duas armadilhas desta medição:**
+
+- **Calor:** na 3ª rodada seguida, a leitura caiu de ~180 para ~125 tokens/s, e as perguntas seguintes pareceram mais lentas. O log mostrou o mesmo reaproveitamento de cache, só que com a máquina mais lenta. Antes de culpar o código, confira os tokens/s.
+- **Métodos opcionais somem em decorators.** O script de medição embrulhava o `OllamaClient` num decorator que repassava `generateObject` e `chatWithTools`, mas não o `prefill`, que é novo e opcional. A cadeia concluiu "provedor sem cache" e não aqueceu, sem erro nenhum: o aquecimento "levou 0,0 s". Todo decorator de um port precisa repassar também os métodos opcionais.
+
+**O que ainda dá para cortar** (mexe na qualidade, então só com eval):
+
+- **As lembranças do RAG** são o maior pedaço que muda a cada pergunta (~400 tokens, ~2 s de leitura). Mandar 2 trechos em vez de 3, ou trechos menores, reduz isso; o `eval:retrieval` mede o custo em acerto.
+- **O classificador gera ~28 tokens** (~1,4 s, com o campo `assunto`, que melhora o acerto). Um modelo menor só para ele cortaria isso; o `eval:reveal` diria se piora.
 
 ## 7. Um jogador por vez
 

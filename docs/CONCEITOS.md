@@ -64,17 +64,19 @@ Documento curto registrando uma decisão e o motivo dela. Fica em `docs/adr/`.
 
 ## 3. LLM
 
-| Conceito               | Explicação                                                                                                     |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
-| **LLM**                | Modelo que prevê o próximo pedaço de texto. Gera texto plausível, não necessariamente verdadeiro.              |
-| **Token**              | Unidade de texto do modelo (~¾ de palavra). Custo, latência e limites são medidos em tokens.                   |
-| **Janela de contexto** | Quanto texto o modelo "vê" de uma vez. Por ser limitada, motiva o RAG e a memória resumida.                    |
-| **Temperatura**        | Aleatoriedade da geração. Alta para o Loki imprevisível, baixa para o juiz consistente.                        |
-| **System prompt**      | Instrução de bastidor que define personagem, conhecimento e segredos. Versionado como código.                  |
-| **Structured output**  | O modelo devolve JSON (`{fala, emocao, pistaRevelada}`), validado com zod. Se vier inválido, o roteiro assume. |
-| **Streaming (SSE)**    | Tokens chegam aos poucos e a fala aparece "sendo digitada".                                                    |
-| **Ollama**             | Roda LLMs abertos localmente com uma API HTTP em `localhost:11434`.                                            |
-| **Quantização (Q4)**   | Comprime o modelo reduzindo a precisão numérica. Um 8B cai de ~16 GB para ~5 GB.                               |
+| Conceito                  | Explicação                                                                                                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **LLM**                   | Modelo que prevê o próximo pedaço de texto. Gera texto plausível, não necessariamente verdadeiro.                                                                                           |
+| **Token**                 | Unidade de texto do modelo (~¾ de palavra). Custo, latência e limites são medidos em tokens.                                                                                                |
+| **Janela de contexto**    | Quanto texto o modelo "vê" de uma vez. Por ser limitada, motiva o RAG e a memória resumida.                                                                                                 |
+| **Temperatura**           | Aleatoriedade da geração. Alta para o Loki imprevisível, baixa para o juiz consistente.                                                                                                     |
+| **System prompt**         | Instrução de bastidor que define personagem, conhecimento e segredos. Versionado como código.                                                                                               |
+| **Structured output**     | O modelo devolve JSON (`{fala, emocao, pistaRevelada}`), validado com zod. Se vier inválido, o roteiro assume.                                                                              |
+| **Streaming (SSE)**       | Tokens chegam aos poucos e a fala aparece "sendo digitada".                                                                                                                                 |
+| **Ollama**                | Roda LLMs abertos localmente com uma API HTTP em `localhost:11434`.                                                                                                                         |
+| **Quantização (Q4)**      | Comprime o modelo reduzindo a precisão numérica. Um 8B cai de ~16 GB para ~5 GB.                                                                                                            |
+| **Prefill × decode**      | Ler o prompt (rápido, ~190 tokens/s aqui) × gerar a resposta (lento, ~19 tokens/s). Com respostas curtas, ler o prompt é a maior parte da espera.                                           |
+| **Cache de prefixo (KV)** | O provedor guarda a leitura de prompts recentes e pula o começo igual. Só vale até o 1º trecho diferente: o fixo vai primeiro (speech-v4), e dá para aquecer antes da pergunta (`prefill`). |
 
 ## 4. IA aplicada
 

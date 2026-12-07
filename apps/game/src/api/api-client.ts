@@ -61,6 +61,20 @@ export class ApiClient {
   }
 
   /**
+   * Avisa que a conversa com o suspeito abriu: a API adianta trabalho (aquece
+   * o LLM) enquanto o jogador digita. Não muda a partida; responde 204 sem corpo.
+   */
+  async prepareInterrogation(investigationId: string, suspectId: string): Promise<ApiResult<void>> {
+    const path = `/investigations/${encodeURIComponent(investigationId)}/interrogations/prepare`;
+    try {
+      const res = await this.request(path, { suspectId });
+      return res.ok ? { ok: true, data: undefined } : this.errorFrom(res);
+    } catch {
+      return { ok: false, error: CLIENT_ERRORS.network };
+    }
+  }
+
+  /**
    * Igual a `interrogate`, mas a fala chega aos pedaços (SSE) em `onDelta`,
    * enquanto o suspeito "fala". O resultado final é o mesmo de `interrogate`.
    */

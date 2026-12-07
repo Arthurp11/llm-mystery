@@ -1,4 +1,8 @@
-import type { KnowledgeSnippet, SuspectDialogueInput } from '@mystery/application';
+import type {
+  KnowledgeSnippet,
+  SuspectDialogueInput,
+  SuspectWarmUpInput,
+} from '@mystery/application';
 import type { Clue } from '@mystery/domain';
 import type { LlmMessage } from '../../llm-client.js';
 
@@ -15,6 +19,15 @@ export interface SpeechPrompt {
     /** O que a busca (RAG) encontrou na memória deste suspeito. */
     knowledge: readonly KnowledgeSnippet[],
     /** Resumo das trocas antigas (memória de longo prazo), se houver. */
+    summary?: string | null,
+  ): LlmMessage[];
+  /**
+   * Só o começo do prompt que NÃO depende da pergunta (o fixo e o histórico),
+   * para aquecer o cache de prefixo. Só faz sentido se esse começo vier primeiro.
+   */
+  buildWarmUp?(
+    input: SuspectWarmUpInput,
+    historyWindow: number,
     summary?: string | null,
   ): LlmMessage[];
 }
