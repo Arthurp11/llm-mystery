@@ -326,3 +326,89 @@ A primeira versão do eval (36 perguntas) **não** mostrava vantagem da híbrida
 **HNSW com 26 linhas.** O índice existe, mas o `EXPLAIN` mostra `Seq Scan`: o Postgres acerta ao preferir ler a tabela inteira, mais barato nesse tamanho. O índice passa a compensar com milhares de linhas. Ele é aproximado: troca um pouco de recall por velocidade.
 
 **O que NÃO mudou:** o domínio e os casos de uso. A memória entrou como uma opção do adapter de diálogo (`ChainedSuspectDialogue`), plugada no composition root.
+
+## 9. Fase 5: agentes, tool calling e memória
+
+A Fase 5 construiu um agente de verdade, mediu-o contra a cadeia da Fase 3 e **manteve a cadeia**. O agente e a memória ficaram no código como experimentos medidos e reproduzíveis.
+
+### Cadeia × agente
+
+```
+CADEIA (no jogo): o CÓDIGO decide o caminho
+  pergunta ─┬─> classificador (pista?) ─┐
+            └─> busca (sempre, top 3) ──┴─> fala
+
+AGENTE (experimento): o MODELO decide o caminho
+  pergunta ─> planejador ─┬─> lembrar("assunto") ─> resultado ─> planejador ─> ...
+                          └─> decidir(pista)  ─> fim ─> fala
+```
+
+Na cadeia, os passos são fixos e cada chamada ao modelo tem uma tarefa só. No agente, o modelo escolhe **se** busca, **o que** busca e **quando** para. Isso é mais flexível, mas cada escolha é uma chance a mais de errar.
+
+| Conceito                                                                                                                       | Onde ver no código                                           |
+| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| **Tool calling**: o modelo devolve `tool_calls`; o código executa e responde com uma mensagem `tool`                           | `ai/src/llm-client.ts` (`chatWithTools`), `ollama-client.ts` |
+| **Ferramenta = nome + descrição + schema zod** (a descrição é prompt: o modelo decide por ela)                                 | `ai/src/prompts/agent/planner-v1.ts`                         |
+| **Loop ReAct** com teto de passos, argumentos validados, ferramenta desconhecida recusada e chamada repetida barrada           | `ai/src/agent/run-agent.ts`                                  |
+| **Ferramenta de término** (`decidir`): a resposta final também é uma tool, porque `format` e `tools` não se misturam no Ollama | `ai/src/agent-suspect-dialogue.ts`                           |
+| **Padrão seguro**: se o agente não termina, nenhuma pista é revelada                                                           | `agent-suspect-dialogue.ts`                                  |
+| **Eval agente × cadeia**, no mesmo dataset                                                                                     | `pnpm eval:agent`                                            |
+
+**O resultado (`pnpm eval:agent`, qwen3:8b):**
+
+| Medida                                   | Cadeia    | Agente                         |
+| ---------------------------------------- | --------- | ------------------------------ |
+| Pista certa (27 perguntas)               | **93%**   | 81%                            |
+| Revelou pista sem dever                  | 0         | 0                              |
+| Tempo da decisão                         | **2,3 s** | 6,6 s                          |
+| Trecho certo chega à fala (53 perguntas) | **94%**   | 85% (agente + busca fixa: 96%) |
+
+Os erros do agente foram de **planejamento**, não de ferramenta:
+
+- não buscou quando devia (5 de 53);
+- misturou tarefas: para _"E quem o roubou de você?"_ (o colar da Freya), buscou "velha desconhecida", que é a pista, não a lore;
+- resolveu _"ele"_ como Loki numa conversa sobre Fenrir.
+
+O único ganho foi nas perguntas de **acompanhamento** (_"e como ele nasceu?"_): o agente reescreve a pergunta com o contexto. Mas "agente + busca fixa" ganhou só 2 casos (96% × 94%), custando ~3× o tempo. Decisão registrada no [ADR 0005](adr/0005-cadeia-em-vez-de-agente.md).
+
+**Lição:** agente não é upgrade automático. Com um modelo de 8B e um caminho previsível (sempre classificar, sempre buscar), deixar o código decidir é mais rápido e mais confiável. Agentes compensam quando o caminho **não** é previsível: muitas ferramentas, várias etapas, consultas que dependem do resultado anterior.
+
+### Memória: janela curta + resumo
+
+```
+histórico: [1] [2] [3] [4] [5] [6] [7]
+            └──── resumo ────┘ └ literal ┘
+                (em segundo plano,  (as 2 últimas)
+                 depois de responder)
+```
+
+| Conceito                                                                                                                | Onde ver no código                              |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| **Resumo das trocas antigas**, em 3ª pessoa e sem copiar frases (para o modelo não imitar a si mesmo)                   | `ai/src/prompts/memory/summary-v1.ts`           |
+| **Fora do caminho crítico**: o resumo é feito depois de responder, enquanto o jogador lê e digita                       | `chained-suspect-dialogue.ts` (`prepareMemory`) |
+| **Prioridade por cancelamento**: pergunta nova cancela o resumo pendente (o Ollama local atende um pedido por vez)      | `conversation-memory.ts` (`cancelPending`)      |
+| **`CancelSignal` feito à mão**: o pacote puro implementa só a forma do port; a infraestrutura o converte para o `fetch` | `conversation-memory.ts` (`Cancellation`)       |
+| **Cache endereçado por conteúdo**: a chave é a própria conversa; a mesma conversa nunca é resumida duas vezes           | `ai/src/memory/conversation-memory.ts`          |
+| **Degradação graciosa**: resumo não ficou pronto ou falhou → janela literal de 6, como antes                            | `chained-suspect-dialogue.ts`                   |
+| **Prompt versionado**: `speech-v3` = `speech-v2` + bloco "o que vocês já conversaram"                                   | `ai/src/prompts/chained/speech-v3.ts`           |
+| **Métricas de repetição sem LLM**: 4-gramas repetidos e aberturas repetidas                                             | `ai/src/eval/repetition.ts`, `pnpm eval:memory` |
+| **Flag** `MEMORY=on\|off` (padrão `off`)                                                                                | `apps/api/src/config.ts`, `container.ts`        |
+
+**O resultado (`pnpm eval:memory`, 3 conversas de 7 perguntas):**
+
+| Configuração                   | Repetição | Aberturas repetidas | Prompt da fala  |
+| ------------------------------ | --------- | ------------------- | --------------- |
+| A. janela literal de 6 (atual) | 15%       | 0%                  | 3363 caracteres |
+| B. 2 literais + resumo         | 9%        | 0%                  | 3314 caracteres |
+| C. só 2 literais               | 12%       | 6%                  | 3140 caracteres |
+
+B parece ganhar, mas a leitura das falas muda a conclusão:
+
+- Quase toda a repetição é do **Heimdall repetindo o próprio depoimento** (_"não vi quem se aproximou de Höðr"_) para três perguntas que são, de propósito, a mesma. Isso é coerência, não bordão. A métrica não distingue os dois.
+- Com temperatura 0.7 e 3 conversas, 15% × 9% está **dentro do ruído**.
+- O prompt quase não encolheu: em 7 perguntas, o resumo tem o tamanho das trocas que substitui.
+- **Custo:** uma chamada extra ao modelo por resposta (mais GPU, mais calor). Como o Ollama local atende um pedido por vez, uma pergunta nova **cancela** o resumo pendente para não esperar na fila; um jogador rápido, então, quase nunca chega a usar o resumo.
+
+**Decisão:** memória pronta e testada, mas **desligada por padrão**. Ela vale a pena em conversas longas (a janela de 6 esquece a 1ª pergunta a partir da 8ª) ou com mais GPU. A mesma lição do agente: **medir antes de ligar.**
+
+**O que NÃO mudou:** o domínio, os casos de uso e os ports da aplicação. Agente e memória são opções do adapter de diálogo, escolhidas no composition root.

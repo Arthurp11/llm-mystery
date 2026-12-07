@@ -5,7 +5,7 @@ import {
   StartInvestigation,
   type SuspectDialogue,
 } from '@mystery/application';
-import { ChainedSuspectDialogue } from '@mystery/ai';
+import { ChainedSuspectDialogue, ConversationMemory } from '@mystery/ai';
 import {
   ALL_CASES,
   ALL_SCRIPTS,
@@ -68,6 +68,7 @@ type DialogueConfig = Pick<
   | 'OLLAMA_MODEL'
   | 'LLM_TIMEOUT_MS'
   | 'RAG'
+  | 'MEMORY'
   | 'EMBEDDING_MODEL'
   | 'DATABASE_URL'
 >;
@@ -95,8 +96,17 @@ function createDialogue(config?: DialogueConfig): {
       console.warn('[conhecimento] busca falhou, respondendo sem lembranças:', error),
     );
 
+  // Resumo das trocas antigas, feito em segundo plano (desligado por padrão, ver config).
+  const memory =
+    config.MEMORY === 'on'
+      ? new ConversationMemory(llm, {
+          onError: (error) =>
+            console.warn('[memória] resumo falhou, usando o histórico literal:', error),
+        })
+      : undefined;
+
   const dialogue = new FallbackSuspectDialogue(
-    new ChainedSuspectDialogue(llm, { knowledge }),
+    new ChainedSuspectDialogue(llm, { knowledge, memory }),
     scripted,
     {
       // O mesmo limite vale para cada chamada (no OllamaClient) e para a cadeia inteira.

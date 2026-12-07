@@ -14,5 +14,7 @@ export interface SpeechPrompt {
     historyWindow: number,
     /** O que a busca (RAG) encontrou na memória deste suspeito. */
     knowledge: readonly KnowledgeSnippet[],
+    /** Resumo das trocas antigas (memória de longo prazo), se houver. */
+    summary?: string | null,
   ): LlmMessage[];
 }

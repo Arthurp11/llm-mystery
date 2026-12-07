@@ -8,6 +8,7 @@ import type {
   SuspectDialogueOutput,
 } from '@mystery/application';
 import type { LlmClient, Sampling } from './llm-client.js';
+import type { ConversationMemory } from './memory/conversation-memory.js';
 import {
   CLASSIFIER_MAX_TOKENS,
   fieldDeltas,
@@ -37,6 +38,13 @@ export interface ChainedSuspectDialogueOptions {
   readonly knowledge?: KnowledgeBase;
   /** Quantos trechos de conhecimento vão ao prompt. Cada um custa tokens (e tempo). */
   readonly knowledgeLimit?: number;
+  /**
+   * MEMÓRIA DE LONGO PRAZO: as trocas antigas viram um resumo e só as
+   * `recentTurns` últimas vão literais. Sem ela, vai a janela literal inteira.
+   */
+  readonly memory?: ConversationMemory;
+  /** Quantas trocas vão literais quando há resumo (pelo menos 1). Padrão: 2. */
+  readonly recentTurns?: number;
 }
 
 /**
@@ -60,6 +68,8 @@ export class ChainedSuspectDialogue implements SuspectDialogue {
   private readonly speech: SpeechPrompt;
   private readonly knowledge?: KnowledgeBase;
   private readonly knowledgeLimit: number;
+  private readonly memory?: ConversationMemory;
+  private readonly recentTurns: number;
 
   constructor(
     private readonly llm: LlmClient,
@@ -72,20 +82,34 @@ export class ChainedSuspectDialogue implements SuspectDialogue {
     this.speech = options.speech ?? DEFAULT_SPEECH_PROMPT;
     this.knowledge = options.knowledge;
     this.knowledgeLimit = options.knowledgeLimit ?? 3;
+    this.memory = options.memory;
+    this.recentTurns = options.recentTurns ?? 2;
+    // slice(0, -0) é slice(0, 0): com 0, a memória seria desligada sem aviso.
+    if (!Number.isInteger(this.recentTurns) || this.recentTurns < 1) {
+      throw new RangeError(`recentTurns precisa ser um inteiro >= 1 (veio ${this.recentTurns})`);
+    }
   }
 
   async respond(
     input: SuspectDialogueInput,
     options: SuspectDialogueOptions = {},
   ): Promise<SuspectDialogueOutput> {
+    // Pergunta nova tem prioridade: resumos pendentes saem da fila do modelo.
+    this.memory?.cancelPending();
     // Classificar e lembrar são INDEPENDENTES: rodam ao mesmo tempo.
     // A espera total é a da mais lenta, não a soma das duas.
     const [clue, knowledge] = await Promise.all([
       this.decideClue(input, options.signal),
       this.recall(input),
     ]);
+    // Memória: com o resumo das trocas antigas pronto, só as últimas vão literais.
+    // Sem ele (ainda preparando, ou sem memória), vai a janela literal de sempre.
+    const older = input.history.slice(0, -this.recentTurns);
+    const summary = older.length > 0 ? (this.memory?.lookup(input.suspect, older) ?? null) : null;
+    const window = summary ? this.recentTurns : this.historyWindow;
+
     const speech = await this.llm.generateObject({
-      messages: this.speech.buildMessages(input, clue, this.historyWindow, knowledge),
+      messages: this.speech.buildMessages(input, clue, window, knowledge, summary),
       schema: speechSchema,
       temperature: this.temperature,
       sampling: this.sampling,
@@ -93,7 +117,21 @@ export class ChainedSuspectDialogue implements SuspectDialogue {
       onPartialJson: options.onAnswerDelta && fieldDeltas('fala', options.onAnswerDelta),
       signal: options.signal,
     });
-    return { answer: speech.fala.trim(), emotion: speech.emocao, revealedClueId: clue?.id ?? null };
+    const answer = speech.fala.trim();
+    // Jogador saiu? A troca não será gravada: não gaste o modelo resumindo-a.
+    if (!options.signal?.aborted) this.prepareMemory(input, answer);
+    return { answer, emotion: speech.emocao, revealedClueId: clue?.id ?? null };
+  }
+
+  /**
+   * Depois de responder, já prepara o resumo que a PRÓXIMA pergunta vai usar,
+   * enquanto o jogador lê. Sem `await`: não atrasa esta resposta.
+   */
+  private prepareMemory(input: SuspectDialogueInput, answer: string) {
+    if (!this.memory) return;
+    const next = [...input.history, { question: input.question, answer }];
+    const older = next.slice(0, -this.recentTurns);
+    if (older.length > 0) void this.memory.prepare(input.suspect, older);
   }
 
   /** RAG: o que ESTE suspeito sabe sobre a pergunta (a permissão é da KnowledgeBase). */

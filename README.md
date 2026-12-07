@@ -2,7 +2,7 @@
 
 > Baldr está morto. Odin convoca uma völva para descobrir o culpado antes do Ragnarök.
 
-Um jogo de mistério com mitologia nórdica em que os suspeitos são **agentes de LLM**. Você os interroga em texto livre, cada um sabe apenas o que seu personagem saberia, e um **LLM-as-a-judge** avalia a sua acusação final.
+Um jogo de mistério com mitologia nórdica em que os suspeitos são interpretados por um **LLM local**, com memória via **RAG**. Você os interroga em texto livre, cada um sabe apenas o que seu personagem saberia, e um **LLM-as-a-judge** avalia a sua acusação final.
 
 Projeto de estudo e portfólio em engenharia de IA aplicada. Foi construído com assistência de IA, e as decisões de arquitetura estão documentadas em [`docs/adr`](docs/adr).
 
@@ -77,6 +77,8 @@ pnpm ask tyr "Como você perdeu a mão?"   # conversa com um suspeito (mostra as
 pnpm kb:search freya "Quem roubou o colar?" # o que a busca devolve para um suspeito
 pnpm eval:reveal                         # acurácia do classificador de pistas
 pnpm eval:retrieval                      # qualidade da busca (hit@k, MRR)
+pnpm eval:agent                          # agente com tool calling × cadeia fixa
+pnpm eval:memory                         # repetição: histórico literal × resumo
 ```
 
 Abra http://localhost:5173.
@@ -95,7 +97,7 @@ pnpm test:db                       # testes de integração no Postgres (schema 
 - [x] Fase 2: jogo Phaser jogável (pixel art, WASD) com diálogo roteirizado
 - [x] Fase 3: LLM local (Ollama), structured output, streaming
 - [x] Fase 4: embeddings, pgvector, RAG (busca híbrida com permissão por suspeito)
-- [ ] Fase 5: agentes, tool calling, memória
+- [x] Fase 5: agentes, tool calling, memória (medidos; a cadeia venceu o agente, [ADR 0005](docs/adr/0005-cadeia-em-vez-de-agente.md))
 - [ ] Fase 6: servidor MCP
 - [ ] Fase 7: LLM-as-a-judge + evals
 - [ ] Fase 8: guardrails + observabilidade

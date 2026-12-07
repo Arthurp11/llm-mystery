@@ -53,7 +53,11 @@ try {
   const chunks = await loadLoreChunks(NORSE_LORE.dir, NORSE_LORE.prefix);
   await ingestKnowledge({ chunks, embedder, store: new PgKnowledgeBase(db, embedder) });
 
-  const cases = norseLoreRetrievalCases;
+  // As perguntas de ACOMPANHAMENTO ("e como ele nasceu?") dependem do histórico,
+  // que esta busca não vê: entram no eval:agent, não aqui. Assim os totais
+  // continuam comparáveis aos da Fase 4.
+  const cases = norseLoreRetrievalCases.filter((c) => !c.history);
+  const followUps = norseLoreRetrievalCases.length - cases.length;
   const ranks = new Map<string, (number | null)[]>();
   for (const [name, kb] of configs) {
     const r: (number | null)[] = [];
@@ -73,7 +77,9 @@ try {
     console.log(`${label} ${row.map((r) => String(r ?? '—').padStart(12)).join(' ')}`);
   });
 
-  console.log(`\n${cases.length} perguntas | k = ${K} | modelo ${config.EMBEDDING_MODEL}\n`);
+  console.log(
+    `\n${cases.length} perguntas (+${followUps} de acompanhamento, só no eval:agent) | k = ${K} | modelo ${config.EMBEDDING_MODEL}\n`,
+  );
   console.log(`${'configuração'.padEnd(24)} hit@1 hit@3   MRR`);
   for (const [name] of configs) {
     const r = ranks.get(name)!;
@@ -94,7 +100,7 @@ try {
       const hits = idx.filter((i) => r[i] !== null && r[i]! <= 3).length;
       return `${name}: ${hits}/${idx.length}`;
     });
-    console.log(`  ${kind.padEnd(11)} ${cells.join(' | ')}`);
+    console.log(`  ${kind.padEnd(14)} ${cells.join(' | ')}`);
   }
 } finally {
   await db.end();

@@ -14,11 +14,15 @@
  * Memória (RAG, Fase 4): ligada por padrão; mostra as lembranças que a busca trouxe.
  *   RAG=off pnpm ask tyr "Como você perdeu a mão?"              (sem memória, para comparar)
  *   SPEECH=speech-v1 pnpm ask tyr "Como você perdeu a mão?"     (fala antiga, sem o bloco)
+ *
+ * Memória por resumo (Fase 5): desligada por padrão; MEMORY=on mostra o resumo usado.
+ *   MEMORY=on pnpm ask loki "Onde estava?" "Quem foi?" "Por que desconfiam?" "Foi você?"
  */
 import { existsSync } from 'node:fs';
 import type { KnowledgeBase, SuspectDialogue } from '@mystery/application';
 import {
   ChainedSuspectDialogue,
+  ConversationMemory,
   LlmSuspectDialogue,
   DEFAULT_REVEAL_PROMPT,
   DEFAULT_SPEECH_PROMPT,
@@ -54,6 +58,14 @@ const llm = new OllamaClient({
 // Padrão: a cadeia usada no jogo. PROMPT=suspect-vN: a chamada única antiga, para comparar.
 let dialogue: SuspectDialogue;
 let version: string;
+// A memória por resumo só existe na cadeia (a chamada única antiga não a usa).
+const memory =
+  config.MEMORY === 'on' && !process.env.PROMPT
+    ? new ConversationMemory(llm, { onError: (e) => console.warn('  [resumo falhou]', e) })
+    : undefined;
+if (config.MEMORY === 'on' && process.env.PROMPT) {
+  console.warn('MEMORY=on é ignorado com PROMPT=...: a chamada única não usa resumo.');
+}
 if (process.env.PROMPT) {
   const prompt = SUSPECT_PROMPTS[process.env.PROMPT];
   if (!prompt) {
@@ -73,8 +85,9 @@ if (process.env.PROMPT) {
     sampling,
     speech,
     knowledge: rememberer(),
+    memory,
   });
-  version = `${DEFAULT_REVEAL_PROMPT.version} + ${speech.version}${config.RAG === 'on' ? ' + RAG' : ''}`;
+  version = `${DEFAULT_REVEAL_PROMPT.version} + ${speech.version}${config.RAG === 'on' ? ' + RAG' : ''}${memory ? ' + memória' : ''}`;
 }
 
 /** A busca de verdade, embrulhada para MOSTRAR o que ela trouxe (outro decorator). */
@@ -98,6 +111,12 @@ const revealed: string[] = [];
 const started = performance.now();
 for (const question of questions) {
   console.log(`\nVocê: ${question}`);
+  if (memory) {
+    await memory.settled(); // como no jogo, o resumo fica pronto enquanto o jogador digita
+    const older = history.slice(0, -2);
+    const summary = older.length > 0 ? memory.lookup(suspect, older) : null;
+    if (summary) console.log(`  [resumo: ${summary}]`);
+  }
   const reply = await dialogue.respond({
     caseId: deathOfBaldr.id,
     briefing: {

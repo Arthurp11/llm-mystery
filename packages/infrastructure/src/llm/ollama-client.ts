@@ -1,5 +1,14 @@
 import { z } from 'zod';
-import { LlmError, type GenerateObjectRequest, type LlmClient } from '@mystery/ai';
+import {
+  LlmError,
+  type ChatTurn,
+  type ChatWithToolsRequest,
+  type GenerateObjectRequest,
+  type LlmClient,
+  type LlmMessage,
+  type ToolDefinition,
+} from '@mystery/ai';
+import type { CancelSignal } from '@mystery/application';
 import { anySignal } from '../shared/abort.js';
 
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
@@ -46,29 +55,71 @@ export class OllamaClient implements LlmClient {
   async generateObject<S extends z.ZodType>(
     request: GenerateObjectRequest<S>,
   ): Promise<z.infer<S>> {
-    const { baseUrl } = this.options;
     const stream = request.onPartialJson !== undefined;
     let content: string;
     try {
-      const res = await this.post(request, stream);
+      const res = await this.post(
+        {
+          messages: toOllamaMessages(request.messages),
+          format: z.toJSONSchema(request.schema),
+          stream,
+          options: {
+            temperature: request.temperature,
+            top_p: request.sampling?.topP,
+            top_k: request.sampling?.topK,
+            presence_penalty: request.sampling?.presencePenalty,
+            num_predict: request.maxTokens,
+          },
+        },
+        request.signal,
+      );
       content = stream
         ? await readStream(res, request.onPartialJson!)
         : contentOf(await res.json().catch(() => null));
     } catch (cause) {
-      // Quem chamou desistiu (ex.: o jogador saiu): não é falha do Ollama.
-      if (request.signal?.aborted) throw request.signal.reason;
-      if (cause instanceof LlmError) throw cause;
-      if (cause instanceof DOMException && cause.name === 'TimeoutError') {
-        // Não é "fora do ar": o modelo demorou. Num servidor local, o motivo comum
-        // é FILA (ele atende um pedido por vez) ou a máquina esquentando.
-        throw new LlmError(`Ollama não respondeu em ${this.options.timeoutMs} ms`, { cause });
-      }
-      throw new LlmError(`Ollama inacessível em ${baseUrl}`, { cause });
+      throw this.failure(cause, request.signal);
     }
     return parseObject(content, request.schema);
   }
 
-  private async post(request: GenerateObjectRequest<z.ZodType>, stream: boolean) {
+  /**
+   * TOOL CALLING: manda as ferramentas no campo `tools` e devolve os pedidos
+   * (`message.tool_calls`). Sem `format` aqui: a gramática do JSON impediria o
+   * modelo de pedir ferramentas. A decisão final vira uma ferramenta (ver runAgent).
+   */
+  async chatWithTools(request: ChatWithToolsRequest): Promise<ChatTurn> {
+    let json: unknown;
+    try {
+      const res = await this.post(
+        {
+          messages: toOllamaMessages(request.messages),
+          tools: request.tools.map(toOllamaTool),
+          stream: false,
+          options: { temperature: request.temperature, num_predict: request.maxTokens },
+        },
+        request.signal,
+      );
+      json = await res.json().catch(() => null);
+    } catch (cause) {
+      throw this.failure(cause, request.signal);
+    }
+    return turnOf(json);
+  }
+
+  /** Traduz qualquer falha para a língua do port (LlmError), menos o cancelamento. */
+  private failure(cause: unknown, signal?: CancelSignal): unknown {
+    // Quem chamou desistiu (ex.: o jogador saiu): não é falha do Ollama.
+    if (signal?.aborted) return signal.reason;
+    if (cause instanceof LlmError) return cause;
+    if (cause instanceof DOMException && cause.name === 'TimeoutError') {
+      // Não é "fora do ar": o modelo demorou. Num servidor local, o motivo comum
+      // é FILA (ele atende um pedido por vez) ou a máquina esquentando.
+      return new LlmError(`Ollama não respondeu em ${this.options.timeoutMs} ms`, { cause });
+    }
+    return new LlmError(`Ollama inacessível em ${this.options.baseUrl}`, { cause });
+  }
+
+  private async post(body: Record<string, unknown>, signal?: CancelSignal) {
     const { model, timeoutMs } = this.options;
     const timeout = AbortSignal.timeout(timeoutMs);
     const res = await this.fetchFn(this.chatUrl, {
@@ -76,28 +127,92 @@ export class OllamaClient implements LlmClient {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model,
-        messages: request.messages,
-        format: z.toJSONSchema(request.schema),
-        stream,
         // Modelos como o Qwen 3 "pensam em voz alta" antes de responder.
         // Para um NPC isso só aumenta a espera, então desligamos.
         think: false,
-        options: {
-          temperature: request.temperature,
-          top_p: request.sampling?.topP,
-          top_k: request.sampling?.topK,
-          presence_penalty: request.sampling?.presencePenalty,
-          num_predict: request.maxTokens,
-        },
+        ...body,
       }),
       // Para no que vier primeiro: o timeout desta chamada ou o cancelamento de
       // quem chamou. Vale para a resposta inteira, inclusive durante o streaming.
-      signal: anySignal(timeout, request.signal),
+      signal: anySignal(timeout, signal),
     });
     if (!res.ok) {
       throw new LlmError(`Ollama respondeu ${res.status}: ${await res.text().catch(() => '')}`);
     }
     return res;
+  }
+}
+
+/** JSON Schema do zod, sem o campo "$schema" (só metadado, ruído para o modelo). */
+function jsonSchemaOf(schema: z.ZodType): Record<string, unknown> {
+  const { $schema, ...rest } = z.toJSONSchema(schema) as Record<string, unknown>;
+  void $schema;
+  return rest;
+}
+
+function toOllamaTool(tool: ToolDefinition) {
+  return {
+    type: 'function',
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: jsonSchemaOf(tool.parameters),
+    },
+  };
+}
+
+/** As nossas mensagens no formato do Ollama (tool_calls, tool_name). */
+function toOllamaMessages(messages: readonly LlmMessage[]) {
+  return messages.map((m) => {
+    if (m.role === 'tool') return { role: 'tool', tool_name: m.toolName, content: m.content };
+    if (m.role === 'assistant' && m.toolCalls?.length) {
+      return {
+        role: 'assistant',
+        content: m.content,
+        tool_calls: m.toolCalls.map((c) => ({
+          // O Ollama exige um OBJETO aqui. Se o modelo mandou JSON quebrado (que
+          // guardamos como texto, para o zod recusar e o modelo corrigir), devolver
+          // o texto faria o Ollama recusar a conversa inteira (400).
+          function: { name: c.name, arguments: isRecord(c.arguments) ? c.arguments : {} },
+        })),
+      };
+    }
+    return { role: m.role, content: m.content };
+  });
+}
+
+const ToolTurnSchema = z.object({
+  message: z.object({
+    content: z.string().default(''),
+    tool_calls: z
+      .array(z.object({ function: z.object({ name: z.string(), arguments: z.unknown() }) }))
+      .optional(),
+  }),
+});
+
+/** Uma vez do modelo com ferramentas. Os argumentos às vezes vêm como texto JSON. */
+function turnOf(json: unknown): ChatTurn {
+  const parsed = ToolTurnSchema.safeParse(json);
+  if (!parsed.success) throw new LlmError('Resposta do Ollama (ferramentas) em formato inesperado');
+  const { content, tool_calls = [] } = parsed.data.message;
+  return {
+    content,
+    toolCalls: tool_calls.map(({ function: f }) => ({
+      name: f.name,
+      arguments: typeof f.arguments === 'string' ? parseLoose(f.arguments) : f.arguments,
+    })),
+  };
+}
+
+const isRecord = (x: unknown): x is Record<string, unknown> =>
+  typeof x === 'object' && x !== null && !Array.isArray(x);
+
+/** JSON em texto; se não for JSON válido, deixa o texto (o zod do agente recusa e avisa o modelo). */
+function parseLoose(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
   }
 }
 

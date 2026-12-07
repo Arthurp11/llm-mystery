@@ -1,5 +1,11 @@
 import type { z } from 'zod';
-import { LlmError, type GenerateObjectRequest, type LlmClient } from '../llm-client.js';
+import {
+  LlmError,
+  type ChatTurn,
+  type ChatWithToolsRequest,
+  type GenerateObjectRequest,
+  type LlmClient,
+} from '../llm-client.js';
 
 /**
  * TEST DOUBLE do LlmClient: devolve respostas pré-definidas e guarda os pedidos,
@@ -7,8 +13,21 @@ import { LlmError, type GenerateObjectRequest, type LlmClient } from '../llm-cli
  */
 export class FakeLlmClient implements LlmClient {
   readonly requests: GenerateObjectRequest<z.ZodType>[] = [];
+  /** Os pedidos com ferramentas, com uma CÓPIA das mensagens (o agente continua mexendo na lista). */
+  readonly toolRequests: ChatWithToolsRequest[] = [];
 
-  constructor(private readonly replies: unknown[]) {}
+  constructor(
+    private readonly replies: unknown[],
+    /** Vezes roteirizadas do modelo no tool calling, na ordem. */
+    private readonly turns: ChatTurn[] = [],
+  ) {}
+
+  async chatWithTools(request: ChatWithToolsRequest): Promise<ChatTurn> {
+    this.toolRequests.push({ ...request, messages: [...request.messages] });
+    const next = this.turns.shift();
+    if (!next) throw new LlmError('FakeLlmClient: sem vezes roteirizadas');
+    return next;
+  }
 
   async generateObject<S extends z.ZodType>(
     request: GenerateObjectRequest<S>,

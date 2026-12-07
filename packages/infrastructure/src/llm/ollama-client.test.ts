@@ -141,4 +141,117 @@ describe('OllamaClient', () => {
     const fetchFn = vi.fn<FetchFn>(() => Promise.reject(new TypeError('fetch failed')));
     await expect(client(fetchFn).generateObject(request)).rejects.toThrow(/inacessível/);
   });
+
+  describe('chatWithTools (tool calling)', () => {
+    const tool = {
+      name: 'lembrar',
+      description: 'Busca na memória.',
+      parameters: z.object({ assunto: z.string() }),
+    };
+    const answer = (message: object) =>
+      vi.fn<FetchFn>(() => Promise.resolve(Response.json({ message })));
+
+    it('sends the tools as JSON Schema, without `format`', async () => {
+      const fetchFn = answer({ content: 'Oi' });
+      await client(fetchFn).chatWithTools({
+        messages: request.messages,
+        tools: [tool],
+        temperature: 0,
+      });
+      const body = JSON.parse(fetchFn.mock.calls[0]![1]!.body as string);
+      expect(body.format).toBeUndefined();
+      expect(body.tools).toEqual([
+        {
+          type: 'function',
+          function: {
+            name: 'lembrar',
+            description: 'Busca na memória.',
+            parameters: {
+              type: 'object',
+              properties: { assunto: { type: 'string' } },
+              required: ['assunto'],
+              additionalProperties: false,
+            },
+          },
+        },
+      ]);
+    });
+
+    it('returns the tool calls the model asked for (arguments as object or as JSON text)', async () => {
+      const fetchFn = answer({
+        content: '',
+        tool_calls: [
+          { function: { name: 'lembrar', arguments: { assunto: 'Fenrir' } } },
+          { function: { name: 'lembrar', arguments: '{"assunto":"Tyr"}' } },
+        ],
+      });
+      const turn = await client(fetchFn).chatWithTools({
+        messages: [],
+        tools: [tool],
+        temperature: 0,
+      });
+      expect(turn).toEqual({
+        content: '',
+        toolCalls: [
+          { name: 'lembrar', arguments: { assunto: 'Fenrir' } },
+          { name: 'lembrar', arguments: { assunto: 'Tyr' } },
+        ],
+      });
+    });
+
+    it('translates tool messages to the Ollama format (tool_calls, tool_name)', async () => {
+      const fetchFn = answer({ content: 'Foi o Gleipnir.' });
+      await client(fetchFn).chatWithTools({
+        messages: [
+          {
+            role: 'assistant',
+            content: '',
+            toolCalls: [{ name: 'lembrar', arguments: { assunto: 'x' } }],
+          },
+          { role: 'tool', toolName: 'lembrar', content: 'resultado' },
+        ],
+        tools: [tool],
+        temperature: 0,
+      });
+      expect(JSON.parse(fetchFn.mock.calls[0]![1]!.body as string).messages).toEqual([
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [{ function: { name: 'lembrar', arguments: { assunto: 'x' } } }],
+        },
+        { role: 'tool', tool_name: 'lembrar', content: 'resultado' },
+      ]);
+    });
+
+    it('echoes broken-JSON arguments back as an object, so the model can correct itself', async () => {
+      // 1ª volta: o modelo manda JSON quebrado; guardamos o texto (o zod do agente recusa).
+      const broken = await client(
+        answer({
+          content: '',
+          tool_calls: [{ function: { name: 'lembrar', arguments: '{assunto: Fenrir' } }],
+        }),
+      ).chatWithTools({ messages: [], tools: [tool], temperature: 0 });
+      expect(broken.toolCalls[0]!.arguments).toBe('{assunto: Fenrir');
+
+      // 2ª volta: a chamada volta ao Ollama no histórico, e ele exige um OBJETO ali.
+      const fetchFn = answer({ content: 'ok' });
+      await client(fetchFn).chatWithTools({
+        messages: [
+          { role: 'assistant', content: '', toolCalls: broken.toolCalls },
+          { role: 'tool', toolName: 'lembrar', content: 'ERRO: argumentos inválidos' },
+        ],
+        tools: [tool],
+        temperature: 0,
+      });
+      const sent = JSON.parse(fetchFn.mock.calls[0]![1]!.body as string).messages;
+      expect(sent[0].tool_calls[0].function.arguments).toEqual({});
+    });
+
+    it('turns an unexpected response into LlmError', async () => {
+      const fetchFn = vi.fn<FetchFn>(() => Promise.resolve(Response.json({ nada: true })));
+      await expect(
+        client(fetchFn).chatWithTools({ messages: [], tools: [tool], temperature: 0 }),
+      ).rejects.toBeInstanceOf(LlmError);
+    });
+  });
 });

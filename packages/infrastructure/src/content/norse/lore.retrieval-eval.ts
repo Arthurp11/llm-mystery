@@ -14,7 +14,15 @@ export interface RetrievalCase {
   readonly relevant: readonly string[];
   /** Que tipo de dificuldade o caso testa (para ler o resultado por grupo). */
   readonly kind:
-    'paráfrase' | 'nome raro' | 'nome obscuro' | 'sem acento' | 'inglês' | 'palavra só';
+    | 'paráfrase'
+    | 'nome raro'
+    | 'nome obscuro'
+    | 'sem acento'
+    | 'inglês'
+    | 'palavra só'
+    | 'acompanhamento';
+  /** Conversa anterior com o suspeito (perguntas de acompanhamento: "e ele?"). */
+  readonly history?: readonly { readonly question: string; readonly answer: string }[];
 }
 
 const c = (
@@ -91,4 +99,47 @@ export const norseLoreRetrievalCases: readonly RetrievalCase[] = [
   c('loki', 'E a sua esposa Sigyn?', ['norse/deuses#7'], 'nome obscuro'),
   c('hodr', 'O que é Hliðskjálf?', ['norse/deuses#0'], 'nome obscuro'),
   c('hodr', 'Onde fica Fensalir?', ['norse/deuses#1', 'norse/mundo#0'], 'nome obscuro'),
+
+  // ACOMPANHAMENTO: a pergunta sozinha não diz o assunto; só a conversa diz.
+  // A busca fixa (Fase 4) só vê a pergunta; um agente pode ler a conversa e buscar pelo nome.
+  followUp(
+    'tyr',
+    'Você conhece o lobo Fenrir?',
+    'Conheço. Fui eu que o alimentei.',
+    'E como ele foi preso?',
+    ['norse/fenrir#0', 'norse/fenrir#1'],
+  ),
+  followUp(
+    'freya',
+    'Você tem um colar famoso?',
+    'Tenho, o Brísingamen.',
+    'E quem o roubou de você?',
+    ['norse/brisingamen#1'],
+  ),
+  followUp('heimdall', 'Você conhece Loki?', 'Conheço bem demais.', 'Vocês dois já lutaram?', [
+    'norse/brisingamen#1',
+  ]),
+  followUp('loki', 'Odin tem um cavalo?', 'Sleipnir, de oito patas.', 'E como ele nasceu?', [
+    'norse/deuses#8',
+  ]),
+  followUp('hodr', 'Você gostava de Baldr?', 'Era o meu irmão mais querido.', 'Onde ele morava?', [
+    'norse/deuses#2',
+    'norse/mundo#0',
+  ]),
 ];
+
+function followUp(
+  suspectId: string,
+  previousQuestion: string,
+  previousAnswer: string,
+  question: string,
+  relevant: string[],
+): RetrievalCase {
+  return {
+    suspectId,
+    question,
+    relevant,
+    kind: 'acompanhamento',
+    history: [{ question: previousQuestion, answer: previousAnswer }],
+  };
+}

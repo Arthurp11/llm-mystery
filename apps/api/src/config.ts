@@ -24,6 +24,10 @@ const ConfigSchema = z.object({
 
   // RAG (Fase 4): os suspeitos consultam a base de conhecimento antes de falar.
   RAG: z.preprocess(emptyAsUndefined, z.enum(['on', 'off']).default('on')),
+  // MEMÓRIA por resumo (Fase 5): desligada por padrão. O eval (pnpm eval:memory) não
+  // mostrou ganho além do ruído em conversas curtas, e cada resposta custa uma
+  // chamada extra ao modelo. Ver docs/LIMITACOES.md.
+  MEMORY: z.preprocess(emptyAsUndefined, z.enum(['on', 'off']).default('off')),
   // Modelo de EMBEDDINGS (Fase 4). Trocar de modelo exige reingerir (pnpm ingest).
   EMBEDDING_MODEL: z.preprocess(
     emptyAsUndefined,
