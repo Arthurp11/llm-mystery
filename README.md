@@ -86,6 +86,41 @@ pnpm eval:latency                        # tempo até a 1ª palavra (cache de pr
 
 Abra http://localhost:5173.
 
+## Jogar por MCP (Claude Desktop, MCP Inspector)
+
+O mesmo jogo, sem o Phaser: um servidor [MCP](https://modelcontextprotocol.io) expõe as ações como tools. Quem joga é o Claude (ou você, pelo Inspector).
+
+```bash
+pnpm mcp                                              # servidor MCP por stdio (mesmo .env da API)
+npx @modelcontextprotocol/inspector pnpm -s mcp       # testar no navegador, tool por tool
+```
+
+No Claude Desktop, em _Settings → Developer → Edit Config_ (`claude_desktop_config.json`). Use **caminhos absolutos**: o Desktop não carrega o PATH do terminal (um `node` instalado pelo nvm não seria encontrado). O primeiro caminho é o resultado de `which node`:
+
+```json
+{
+  "mcpServers": {
+    "ragnarok-files": {
+      "command": "/caminho/do/node",
+      "args": [
+        "/caminho/para/llm-mystery/apps/api/node_modules/tsx/dist/cli.mjs",
+        "/caminho/para/llm-mystery/apps/api/src/mcp.ts"
+      ]
+    }
+  }
+}
+```
+
+O `.env` da raiz é lido pelo próprio servidor, de qualquer pasta. Num servidor stdio, o **stdout é do protocolo**: por isso o script usa `pnpm --silent`, e os logs do servidor vão para o stderr.
+
+| Primitiva MCP | O que expõe                                                                        |
+| ------------- | ---------------------------------------------------------------------------------- |
+| **Tools**     | `start_investigation`, `examine_clue`, `interrogate_suspect`, `accuse`             |
+| **Resources** | `lore://norse/{slug}`: só a lore pública (os segredos dos suspeitos ficam de fora) |
+| **Prompts**   | `investigar`: começa uma partida e conduz a investigação                           |
+
+Precisa do Ollama e do Postgres no ar, como a API. Sem eles: `DIALOGUE=scripted pnpm mcp`.
+
 ## Qualidade
 
 ```bash
@@ -101,7 +136,7 @@ pnpm test:db                       # testes de integração no Postgres (schema 
 - [x] Fase 3: LLM local (Ollama), structured output, streaming
 - [x] Fase 4: embeddings, pgvector, RAG (busca híbrida com permissão por suspeito)
 - [x] Fase 5: agentes, tool calling, memória (medidos; a cadeia venceu o agente, [ADR 0005](docs/adr/0005-cadeia-em-vez-de-agente.md))
-- [ ] Fase 6: servidor MCP
+- [x] Fase 6: servidor MCP (as mesmas ações do jogo como tools, [ADR 0007](docs/adr/0007-mcp-como-adapter-de-entrada.md))
 - [ ] Fase 7: LLM-as-a-judge + evals
 - [ ] Fase 8: guardrails + observabilidade
 - [ ] Fase 9: polimento

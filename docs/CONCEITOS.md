@@ -122,6 +122,17 @@ Loop de _pensar → agir (tool) → observar_, até conseguir responder.
 **MCP (Model Context Protocol)**
 Protocolo aberto que padroniza como apps de IA acessam ferramentas e dados, um "USB-C da IA". Nosso servidor MCP permite jogar pelo Claude Desktop.
 
+| Conceito MCP                                       | Onde está                                                                                                   |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **Servidor × cliente × host**                      | Servidor: `apps/api/src/mcp.ts`. Host: Claude Desktop ou Inspector, que abrem um cliente por servidor       |
+| **Transporte stdio** (JSON-RPC pela entrada/saída) | `StdioServerTransport`: o stdout é do protocolo, logs vão para o stderr                                     |
+| **Tools** (o modelo decide chamar)                 | As 4 ações do jogo, com `inputSchema` em zod e `annotations` (`accuse` é `destructiveHint`)                 |
+| **Resources** (dados para ler, por URI)            | `lore://norse/{slug}`, um _resource template_; só a lore pública                                            |
+| **Prompts** (modelos que o usuário escolhe)        | `investigar`                                                                                                |
+| **Erro como resultado** (`isError`)                | Regra do jogo violada volta como texto com dica (`NOT_ENOUGH_CLUES: examine...`), para o modelo se corrigir |
+| **Driving adapter** (Clean Architecture)           | HTTP e MCP chamam os mesmos casos de uso; nenhum dos dois tem regra de jogo                                 |
+| **Teste com cliente real em memória**              | `mcp-server.test.ts`: `InMemoryTransport` + `Client` do SDK, sem processo                                   |
+
 **LLM-as-a-judge**
 Um LLM avalia saídas seguindo uma rubrica.
 

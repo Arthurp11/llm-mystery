@@ -7,6 +7,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsdown",
     "start": "node dist/server.mjs",
+    "mcp": "tsx src/mcp.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "ask": "tsx src/scripts/ask.ts",
@@ -20,6 +21,7 @@
     "kb:search": "tsx src/scripts/search.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@mystery/ai": "workspace:*",
     "@mystery/application": "workspace:*",
     "@mystery/contracts": "workspace:*",

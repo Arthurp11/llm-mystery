@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "turbo run dev",
+    "mcp": "pnpm --silent --filter @mystery/api mcp",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
