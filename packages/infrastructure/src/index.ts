@@ -5,6 +5,7 @@
 export * from './persistence/in-memory-investigation-repository.js';
 export * from './persistence/in-memory-mystery-case-repository.js';
 export * from './persistence/uuid-id-generator.js';
+export * from './random/math-random-source.js';
 export * from './persistence/postgres/database.js';
 export * from './persistence/postgres/migrate.js';
 export * from './dialogue/scripted-suspect-dialogue.js';

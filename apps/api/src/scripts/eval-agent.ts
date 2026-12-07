@@ -62,6 +62,13 @@ async function timed<T>(work: () => Promise<T>): Promise<[T, number]> {
   return [result, performance.now() - t0];
 }
 
+/**
+ * A comparação da Fase 5 foi medida no caso 1: as perguntas de busca dos outros
+ * casos ficam de fora (os suspeitos nem são os mesmos), e os números continuam
+ * comparáveis aos da época.
+ */
+const retrievalCases = norseLoreRetrievalCases.filter((c) => c.caseId === deathOfBaldr.id);
+
 const avg = (xs: number[]) => (xs.reduce((a, b) => a + b, 0) / xs.length / 1000).toFixed(1) + ' s';
 const pct = (n: number, total: number) => `${n}/${total} (${Math.round((n / total) * 100)}%)`;
 const describe = (plan: SuspectPlan) =>
@@ -111,7 +118,7 @@ try {
   console.log('\n== 2. Memória que chega ao ator (dataset do eval:retrieval)\n');
   const memory = { chain: 0, agent: 0, both: 0, agentMs: [] as number[], noLookup: 0 };
   const byKind = new Map<string, { total: number; chain: number; agent: number; both: number }>();
-  for (const c of norseLoreRetrievalCases) {
+  for (const c of retrievalCases) {
     const input = inputFor(c.suspectId, c.question, c.history);
     const fixed = await knowledge.search({
       caseId: input.caseId,
@@ -151,7 +158,7 @@ try {
 
   // ---------- Resumo ----------
   const n1 = deathOfBaldrRevealCases.length;
-  const n2 = norseLoreRetrievalCases.length;
+  const n2 = retrievalCases.length;
   console.log(`\n== Resumo (modelo ${config.OLLAMA_MODEL})\n`);
   console.log(`Pistas (${n1} perguntas)`);
   console.log(

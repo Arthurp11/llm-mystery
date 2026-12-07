@@ -72,7 +72,10 @@ export class ChainedSuspectDialogue implements SuspectDialogue {
   private readonly knowledgeLimit: number;
   private readonly memory?: ConversationMemory;
   private readonly recentTurns: number;
-  /** Aquecimentos em andamento, por suspeito (no máximo um de cada). */
+  /**
+   * Aquecimentos em andamento, por caso + suspeito (no máximo um de cada).
+   * O caso entra na chave: Loki está em mais de um caso, com outra história em cada.
+   */
   private readonly warming = new Map<
     string,
     { key: string; work: Promise<void>; cancel: Cancellation }
@@ -104,7 +107,7 @@ export class ChainedSuspectDialogue implements SuspectDialogue {
     // Pergunta nova tem prioridade: o que não serve a ela sai da fila do modelo.
     this.memory?.cancelPending();
     // O aquecimento DESTE suspeito fica: é a mesma leitura de que a pergunta precisa.
-    this.cancelWarmUps({ except: input.suspect.id });
+    this.cancelWarmUps({ except: slotOf(input) });
     // Classificar e lembrar são INDEPENDENTES: rodam ao mesmo tempo.
     // A espera total é a da mais lenta, não a soma das duas.
     const [clue, knowledge] = await Promise.all([
@@ -139,9 +142,10 @@ export class ChainedSuspectDialogue implements SuspectDialogue {
     if (!prefill) return;
 
     // O jogador abriu OUTRA conversa: o aquecimento anterior não serve mais.
-    this.cancelWarmUps({ except: input.suspect.id });
-    const key = JSON.stringify([input.suspect.id, input.history.length]);
-    const running = this.warming.get(input.suspect.id);
+    const slot = slotOf(input);
+    this.cancelWarmUps({ except: slot });
+    const key = JSON.stringify([slot, input.history.length]);
+    const running = this.warming.get(slot);
     if (running?.key === key) return running.work; // o mesmo já está a caminho
     running?.cancel.abort(new Error('Aquecimento substituído.'));
 
@@ -161,19 +165,19 @@ export class ChainedSuspectDialogue implements SuspectDialogue {
         if (!cancel.aborted) throw error; // cancelar não é falha
       })
       .finally(() => {
-        if (this.warming.get(input.suspect.id)?.cancel === cancel) {
-          this.warming.delete(input.suspect.id);
+        if (this.warming.get(slot)?.cancel === cancel) {
+          this.warming.delete(slot);
         }
       });
-    this.warming.set(input.suspect.id, { key, work, cancel });
+    this.warming.set(slot, { key, work, cancel });
     return work;
   }
 
   private cancelWarmUps({ except }: { except: string }) {
-    for (const [suspectId, { cancel }] of this.warming) {
-      if (suspectId === except) continue;
+    for (const [slot, { cancel }] of this.warming) {
+      if (slot === except) continue;
       cancel.abort(new Error('Aquecimento cancelado: o jogador mudou de conversa.'));
-      this.warming.delete(suspectId);
+      this.warming.delete(slot);
     }
   }
 
@@ -223,4 +227,9 @@ export class ChainedSuspectDialogue implements SuspectDialogue {
     const chosen = this.reveal.pick(result);
     return input.knownClues.find((c) => c.id === chosen) ?? null;
   }
+}
+
+/** Vaga de aquecimento: o mesmo suspeito em outro caso é outra conversa. */
+function slotOf(input: { caseId: string; suspect: { id: string } }): string {
+  return `${input.caseId}/${input.suspect.id}`;
 }

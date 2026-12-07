@@ -9,6 +9,7 @@ import {
   type Types,
 } from 'phaser';
 import type { GameContext } from '../game-context.js';
+import { getCaseMap, type CaseMap } from '../maps/index.js';
 import {
   idleFrame,
   textureKeys,
@@ -49,12 +50,13 @@ const toFeet = (p: TilePoint) => ({ x: p.x * TILE + TILE / 2, y: p.y * TILE + TI
 /**
  * O salão: o mundo explorável.
  *
- * Responsabilidades: desenhar o mapa, mover o jogador, detectar o que está
- * por perto e abrir os painéis. Regras NÃO moram aqui: cada ação vira uma
- * chamada à API, e a cena só exibe o resultado.
+ * Responsabilidades: desenhar o mapa do caso com a arte do tema, mover o
+ * jogador, detectar o que está por perto e abrir os painéis. Regras NÃO
+ * moram aqui: cada ação vira uma chamada à API, e a cena só exibe o resultado.
  */
 export class HallScene extends Scene {
   private theme!: Theme;
+  private caseMap!: CaseMap;
   private session!: GameSession;
   private player!: Types.Physics.Arcade.SpriteWithDynamicBody;
   private keys!: Keys;
@@ -75,9 +77,12 @@ export class HallScene extends Scene {
 
   create(): void {
     this.session = this.ctx.requireSession();
+    // O BootScene já conferiu que os dois existem e combinam com a partida.
     const theme = getTheme(this.session.themeId);
-    if (!theme) throw new Error(`Tema ausente: ${this.session.themeId}`);
+    const caseMap = getCaseMap(this.session.caseId);
+    if (!theme || !caseMap) throw new Error(`Sem arte ou mapa para ${this.session.caseId}`);
     this.theme = theme;
+    this.caseMap = caseMap;
     this.interactables = [];
     this.busy = false;
 
@@ -136,7 +141,7 @@ export class HallScene extends Scene {
   // ---------- Montagem do mundo ----------
 
   private createMap(): Tilemaps.TilemapLayer {
-    const { data, solid } = tileIndexMatrix(this.theme);
+    const { data, solid } = tileIndexMatrix(this.theme, this.caseMap.ground);
     const map = this.make.tilemap({ data, tileWidth: TILE, tileHeight: TILE });
     const tileset = map.addTilesetImage(
       'tiles',
@@ -165,7 +170,7 @@ export class HallScene extends Scene {
    */
   private createStructures(): Physics.Arcade.StaticGroup {
     const blockers = this.physics.add.staticGroup();
-    for (const placed of this.theme.placements.structures) {
+    for (const placed of this.caseMap.placements.structures) {
       const s = this.theme.structures[placed.structure];
       if (!s) continue;
       const x = placed.at.x * TILE;
@@ -196,7 +201,7 @@ export class HallScene extends Scene {
 
   /** Animações do cenário (fogo, bandeiras). O `at` é o ponto de apoio, embaixo. */
   private createAnimations(): void {
-    for (const placed of this.theme.placements.animations) {
+    for (const placed of this.caseMap.placements.animations) {
       const anim = this.theme.animations[placed.animation];
       if (!anim) continue;
       const x = placed.at.x * TILE;
@@ -208,13 +213,13 @@ export class HallScene extends Scene {
         .play(textureKeys.animation(this.theme.id, placed.animation));
       if (placed.light) this.addLight(x, y - 6, placed.light.color, placed.light.radius);
     }
-    for (const { at, light } of this.theme.placements.lights ?? []) {
+    for (const { at, light } of this.caseMap.placements.lights ?? []) {
       this.addLight(at.x * TILE, at.y * TILE, light.color, light.radius);
     }
   }
 
   private createDecorations(): void {
-    for (const deco of this.theme.placements.decorations) {
+    for (const deco of this.caseMap.placements.decorations) {
       const art = this.theme.characters[deco.character];
       if (!art) continue;
       const x = deco.at.x * TILE;
@@ -233,10 +238,10 @@ export class HallScene extends Scene {
 
   private createExaminables(): void {
     for (const examinable of this.session.start.examinables) {
-      const at = this.theme.placements.examinables[examinable.id];
-      const sprite = this.theme.objects[examinable.id];
-      if (!at || !sprite) continue; // caso tem uma pista que este tema não posicionou
-      const { x, y } = toPixels(at);
+      const placed = this.caseMap.placements.examinables[examinable.id];
+      const sprite = placed && this.theme.objects[placed.object];
+      if (!placed || !sprite) continue; // o BootScene já barra isso; aqui é só defesa
+      const { x, y } = toPixels(placed.at);
       const image = this.addSheetImage(x, y, sprite).setDepth(y);
       // "Flutua" levemente: sinal visual de que dá para interagir.
       this.tweens.add({ targets: image, y: y - 2, duration: 700, yoyo: true, repeat: -1 });
@@ -251,7 +256,7 @@ export class HallScene extends Scene {
 
   private createSuspects(): Physics.Arcade.Sprite[] {
     return this.session.suspects.flatMap((suspect) => {
-      const at = this.theme.placements.suspects[suspect.id];
+      const at = this.caseMap.placements.suspects[suspect.id];
       const art = this.theme.characters[suspect.id];
       if (!at || !art) return [];
       const { x, y } = toFeet(at);
@@ -276,7 +281,7 @@ export class HallScene extends Scene {
   }
 
   private createPlayer(): void {
-    const { x, y } = toFeet(this.theme.placements.player);
+    const { x, y } = toFeet(this.caseMap.placements.player);
     const art = this.theme.characters['player'];
     if (!art) throw new Error('O tema não define o sprite do jogador');
     this.playerShadow = this.addShadow(x, y);
@@ -294,10 +299,10 @@ export class HallScene extends Scene {
 
   /**
    * Atmosfera: um véu escuro de "noite" sobre o mapa, que as luzes (blend ADD)
-   * atravessam, e neve caindo nas faixas configuradas pelo tema.
+   * atravessam, e neve caindo nas faixas configuradas pelo mapa do caso.
    */
   private createAtmosphere(width: number, height: number): void {
-    const { night, snow } = this.theme.atmosphere;
+    const { night, snow } = this.caseMap.atmosphere;
     this.add
       .rectangle(0, 0, width, height, night.color, night.alpha)
       .setOrigin(0, 0)

@@ -19,9 +19,16 @@ export type Examinable = z.infer<typeof ExaminableSchema>;
 
 /* ---------- POST /api/investigations ---------- */
 
-export const StartInvestigationRequestSchema = z.object({ caseId: Slug });
+export const StartInvestigationRequestSchema = z.object({
+  /** Caso pedido. Sem ele, a API sorteia um. */
+  caseId: Slug.optional(),
+  /** No sorteio, evita este caso (o último jogado), se houver outro. */
+  avoidCaseId: Slug.optional(),
+});
 export const StartInvestigationResponseSchema = z.object({
   investigationId: z.string(),
+  /** Qual caso saiu: o jogo usa para escolher o mapa. */
+  caseId: z.string(),
   themeId: z.string(),
   caseTitle: z.string(),
   victim: z.string(),

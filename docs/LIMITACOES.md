@@ -76,6 +76,15 @@ O `reveal-v2` usa três técnicas:
 
 Os 2 erros restantes estão do lado seguro: o jogador só precisa perguntar de forma mais direta (_"O que você acha do Loki?"_ não revelou a suspeita de Tyr).
 
+**E em casos que ele nunca viu?** O `reveal-v2` foi ajustado olhando só o caso 1. Os casos 2 e 3 ganharam datasets próprios, escritos antes de rodar, e o prompt não mudou:
+
+| Caso                | Acurácia         | Revelou sem dever | Deixou de revelar |
+| ------------------- | ---------------- | ----------------- | ----------------- |
+| A Morte de Hreidmar | 29/31 (94%)      | **0**             | 2                 |
+| A Morte de Sigurd   | **29/29 (100%)** | **0**             | 0                 |
+
+O classificador generaliza: o acerto se manteve, e o erro grave (revelar sem dever) continuou em zero. Os 2 erros ficaram de novo do lado seguro: _"Quem matou o seu pai?"_ não arrancou de Fafnir a culpa na maldição, e _"Essas escamas na margem são suas?"_ não fez Andvari contar o que viu. Os rótulos não foram mudados depois de ver o resultado: ajustar a prova à resposta mediria nada.
+
 ## 3. Vazamento do segredo
 
 **Sintoma.** O Loki, culpado, confessava ou insinuava: _"Manipulei? Claro que sim."_, _"Sou apenas uma velha que sabe mais do que parece"_, _"Eu estava apenas brincando com o visco"_.

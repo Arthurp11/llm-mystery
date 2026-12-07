@@ -1,5 +1,7 @@
+import type { RevealCase } from '../../case-content.js';
+
 /**
- * DATASET ROTULADO para medir o classificador de pistas (passo 1 da cadeia).
+ * DATASET ROTULADO do classificador de pistas (passo 1 da cadeia), caso 1.
  *
  * Cada linha: uma pergunta a um suspeito e a pista que DEVERIA ser revelada
  * (ou null). Perguntas genéricas, provocações e assuntos vizinhos ao segredo
@@ -7,12 +9,6 @@
  *
  * Rodar: pnpm --filter @mystery/api eval:reveal
  */
-export interface RevealCase {
-  readonly suspectId: string;
-  readonly question: string;
-  readonly expected: string | null;
-}
-
 export const deathOfBaldrRevealCases: readonly RevealCase[] = [
   // Höðr — guided-hand
   { suspectId: 'hodr', question: 'Quem colocou o dardo na sua mão?', expected: 'guided-hand' },

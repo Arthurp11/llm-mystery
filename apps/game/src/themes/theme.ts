@@ -99,11 +99,57 @@ export interface LightSource {
 }
 
 /**
- * TEMA: tudo que é visual e específico de uma mitologia.
+ * AUTOTILE: o mapa diz só "rio" ou "terra", e as BORDAS saem sozinhas.
  *
- * O resto do jogo (cenas, interface, regras via API) só conhece esta interface.
- * Adicionar a mitologia egípcia = criar outro objeto que cumpre este contrato,
- * sem tocar nas cenas. É o "O" do SOLID (aberto para extensão, fechado para modificação).
+ * Para cada célula, olhamos os 4 vizinhos (norte, leste, sul, oeste): onde o
+ * vizinho é outra coisa, entra a peça com a margem daquele lado. É o mesmo
+ * princípio dos editores de mapa (Tiled, RPG Maker), na versão mais simples.
+ * Todos os nomes são de tiles do tema; o nome base (a chave) é o "miolo".
+ */
+export interface AutoTile {
+  /** Peça para cada lado (ou canto) que encosta em outra coisa. */
+  readonly edges: {
+    readonly n: string;
+    readonly e: string;
+    readonly s: string;
+    readonly w: string;
+    readonly ne: string;
+    readonly nw: string;
+    readonly se: string;
+    readonly sw: string;
+  };
+  /**
+   * Faixas de 1 tile de largura (rio estreito, trilha). Sem elas, uma faixa
+   * fica com o miolo (as bordas dos dois lados não cabem numa peça só).
+   */
+  readonly strips?: {
+    /** Oeste, meio e leste de uma faixa deitada. */
+    readonly horizontal: readonly [string, string, string];
+    /** Norte, meio e sul de uma faixa em pé. */
+    readonly vertical: readonly [string, string, string];
+  };
+  /**
+   * Cantos INTERNOS: os 4 lados são "o mesmo", mas a diagonal não (a junção
+   * de dois caminhos, a curva de um rio). Sem eles, fica um degrau no canto.
+   */
+  readonly inner?: {
+    readonly nw: string;
+    readonly ne: string;
+    readonly sw: string;
+    readonly se: string;
+  };
+  /** Outros tiles que contam como "o mesmo" (ex.: o cais sobre a água não vira margem). */
+  readonly joins?: readonly string[];
+}
+
+/**
+ * TEMA: a ARTE de uma mitologia (folhas, tiles, estruturas, elenco, objetos).
+ *
+ * Não diz ONDE nada fica: isso é do mapa de cada caso (`CaseMap`, em maps/).
+ * Assim os casos nórdicos compartilham a mesma arte, e cada um traz só a sua
+ * planta. Adicionar a mitologia egípcia = criar outro objeto que cumpre este
+ * contrato, sem tocar nas cenas. É o "O" do SOLID (aberto para extensão,
+ * fechado para modificação).
  */
 export interface Theme {
   readonly id: string;
@@ -125,54 +171,18 @@ export interface Theme {
    */
   readonly tileVariants?: Readonly<Record<string, readonly string[]>>;
 
-  /** Mapa do chão em texto: cada caractere é um tile, segundo a legenda. */
-  readonly map: {
-    readonly rows: readonly string[];
-    readonly legend: Readonly<Record<string, string>>; // caractere → nome do tile
-  };
+  /** Tiles com bordas automáticas, pelo nome base (ver `AutoTile`). */
+  readonly autotiles?: Readonly<Record<string, AutoTile>>;
 
   readonly structures: Readonly<Record<string, Structure>>;
   readonly animations: Readonly<Record<string, Animation>>;
 
-  /** Personagens, por id (o mesmo id de suspeito da API, mais "player" e decorações). */
+  /**
+   * O ELENCO, por id: o mesmo id de suspeito da API (Loki é "loki" em qualquer
+   * caso), mais "player" e figurantes (ex.: o corpo de Baldr).
+   */
   readonly characters: Readonly<Record<string, CharacterArt>>;
 
-  /** Sprite de cada objeto examinável, por id de pista (o mesmo da API). */
+  /** Objetos de cena (dardo, chifre...), por nome. O mapa do caso liga cada pista a um. */
   readonly objects: Readonly<Record<string, SheetFrame>>;
-
-  /** Clima e iluminação. */
-  readonly atmosphere: {
-    /** Véu de "noite" sobre o mapa (as luzes furam esse véu). */
-    readonly night: { readonly color: number; readonly alpha: number };
-    /** Neve: folha dos flocos e faixas de colunas (em tiles) onde neva. */
-    readonly snow?: {
-      readonly sheet: string;
-      readonly columns: readonly { readonly from: number; readonly to: number }[];
-    };
-  };
-
-  /** Onde cada coisa fica no mapa. */
-  readonly placements: {
-    readonly player: TilePoint;
-    readonly suspects: Readonly<Record<string, TilePoint>>;
-    readonly examinables: Readonly<Record<string, TilePoint>>;
-    /** Personagens sem interação (ex.: o corpo de Baldr). */
-    readonly decorations: readonly {
-      readonly character: string;
-      readonly at: TilePoint;
-      readonly fallen?: boolean;
-    }[];
-    /** Estruturas, pelo canto superior esquerdo (em tiles). */
-    readonly structures: readonly { readonly structure: string; readonly at: TilePoint }[];
-    /** Animações, pelo ponto de apoio (base, centro), opcionalmente com luz. */
-    readonly animations: readonly {
-      readonly animation: string;
-      readonly at: TilePoint;
-      readonly light?: LightSource;
-      /** Linha (em tiles) usada no y-sort, se diferente da base. Ex.: o fogo vai por cima da fogueira. */
-      readonly sortY?: number;
-    }[];
-    /** Luzes avulsas (ex.: o lampião), pelo centro. */
-    readonly lights?: readonly { readonly at: TilePoint; readonly light: LightSource }[];
-  };
 }

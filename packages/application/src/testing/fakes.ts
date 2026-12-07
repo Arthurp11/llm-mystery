@@ -11,6 +11,7 @@ import {
   type MysteryCase,
 } from '@mystery/domain';
 import type { IdGenerator } from '../ports/id-generator.js';
+import type { RandomSource } from '../ports/random-source.js';
 import type { InvestigationRepository, MysteryCaseRepository } from '../ports/repositories.js';
 import type {
   SuspectDialogue,
@@ -24,6 +25,9 @@ export class FakeCaseRepository implements MysteryCaseRepository {
   constructor(private readonly cases: MysteryCase[]) {}
   async findById(id: CaseId) {
     return this.cases.find((c) => c.id === id) ?? null;
+  }
+  async listIds() {
+    return this.cases.map((c) => c.id);
   }
 }
 
@@ -53,6 +57,17 @@ export class SequentialIds implements IdGenerator {
   private n = 0;
   next() {
     return `inv-${++this.n}`;
+  }
+}
+
+/** "Sorteio" previsível: devolve os números dados, em ordem (e repete o último). */
+export class FixedRandom implements RandomSource {
+  private i = 0;
+  constructor(private readonly values: readonly number[]) {}
+  next() {
+    const value = this.values[Math.min(this.i, this.values.length - 1)] ?? 0;
+    this.i++;
+    return value;
   }
 }
 

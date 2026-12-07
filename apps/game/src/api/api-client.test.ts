@@ -24,6 +24,23 @@ describe('ApiClient', () => {
     });
   });
 
+  it('starts a drawn case, telling the API which one to avoid', async () => {
+    const fetchFn = vi.fn(() => Promise.reject(new TypeError('offline')));
+    const client = new ApiClient('/api', fetchFn);
+    await client.start({ avoidCaseId: 'death-of-baldr' });
+    await client.start();
+    expect(fetchFn).toHaveBeenNthCalledWith(
+      1,
+      '/api/investigations',
+      expect.objectContaining({ body: JSON.stringify({ avoidCaseId: 'death-of-baldr' }) }),
+    );
+    expect(fetchFn).toHaveBeenNthCalledWith(
+      2,
+      '/api/investigations',
+      expect.objectContaining({ body: '{}' }),
+    );
+  });
+
   it('prepares an interrogation: 204 with no body is a success', async () => {
     const fetchFn = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })));
     const client = new ApiClient('/api', fetchFn);
@@ -78,7 +95,7 @@ describe('ApiClient', () => {
 
   it('turns network failures into NETWORK_ERROR', async () => {
     const client = new ApiClient('/api', () => Promise.reject(new TypeError('Failed to fetch')));
-    expect(await client.start('death-of-baldr')).toEqual({ ok: false, error: 'NETWORK_ERROR' });
+    expect(await client.start()).toEqual({ ok: false, error: 'NETWORK_ERROR' });
   });
 });
 

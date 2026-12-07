@@ -1,9 +1,9 @@
 /**
- * Mapa do CHÃO do tema nórdico (40x22 tiles): neve em Asgard, a beira de pedra,
- * o céu e a ponte Bifröst a leste. Árvores, salão, tendas etc. são ESTRUTURAS,
- * posicionadas por cima (ver `placements.structures` em index.ts).
+ * CHÃO de Asgard (40x22 tiles): neve, a beira de pedra, o céu e a ponte
+ * Bifröst a leste. Árvores, salão, tendas etc. são ESTRUTURAS, posicionadas
+ * por cima (ver `placements.structures` em index.ts).
  */
-export const norseMap = {
+export const baldrGround = {
   legend: {
     '.': 'snow',
     '|': 'snow-edge',

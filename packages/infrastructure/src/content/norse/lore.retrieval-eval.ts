@@ -9,6 +9,8 @@
  * Os ids são `arquivo#posição`: editar uma ficha de lore pode exigir atualizar aqui.
  */
 export interface RetrievalCase {
+  /** O caso da partida: a busca só enxerga a lore geral e a lore DESTE caso. */
+  readonly caseId: string;
   readonly suspectId: string;
   readonly question: string;
   readonly relevant: readonly string[];
@@ -30,7 +32,11 @@ const c = (
   question: string,
   relevant: string[],
   kind: RetrievalCase['kind'] = 'paráfrase',
-): RetrievalCase => ({ suspectId, question, relevant, kind });
+): RetrievalCase => ({ caseId: 'death-of-baldr', suspectId, question, relevant, kind });
+
+/** Perguntas de outro caso (o padrão acima é o caso de Baldr). */
+const inCase = (caseId: string, cases: RetrievalCase[]): RetrievalCase[] =>
+  cases.map((x) => ({ ...x, caseId }));
 
 export const norseLoreRetrievalCases: readonly RetrievalCase[] = [
   // Tyr
@@ -126,6 +132,41 @@ export const norseLoreRetrievalCases: readonly RetrievalCase[] = [
     'norse/deuses#2',
     'norse/mundo#0',
   ]),
+
+  // CASO 2: a casa de Hreidmar. A ficha da forja só Regin conhece; a da cachoeira, só Andvari.
+  ...inCase('death-of-hreidmar', [
+    c('regin', 'Como você trabalha na forja?', ['norse/regin#0']),
+    c('regin', 'Seu pai dava valor ao que você fazia?', ['norse/regin#1']),
+    c('fafnir', 'Quem são os filhos de Hreidmar?', ['norse/hreidmar#0']),
+    c('lyngheid', 'Como o seu irmão Otr morreu?', ['norse/hreidmar#1']),
+    c('fafnir', 'Quanto ouro os deuses tiveram de pagar?', ['norse/resgate-de-otr#0']),
+    c('loki', 'Como você conseguiu o ouro do anão?', ['norse/resgate-de-otr#1']),
+    c('andvari', 'Que maldição você lançou sobre o tesouro?', [
+      'norse/resgate-de-otr#2',
+      'norse/andvari#1',
+    ]),
+    c('andvari', 'O que é Andvaranaut?', ['norse/andvari#1'], 'nome raro'),
+    c('andvari', 'Por que voce vive como um lucio?', ['norse/andvari#0'], 'sem acento'),
+    c('loki', 'How much gold covered the otter skin?', ['norse/resgate-de-otr#0'], 'inglês'),
+    c('lyngheid', 'Hreidmar', ['norse/hreidmar#0', 'norse/hreidmar#1'], 'palavra só'),
+  ]),
+
+  // CASO 3: a aldeia de Gunnar. As runas das valquírias, só Brynhild conhece.
+  ...inCase('death-of-sigurd', [
+    c('brynhild', 'Que runas as valquírias aprendem?', ['norse/runas-de-brynhild#0']),
+    c('brynhild', 'Por que Odin te pôs para dormir?', ['norse/brynhild#0']),
+    c('gunnar', 'Quem atravessou o muro de fogo?', ['norse/brynhild#1']),
+    c('gudrun', 'O que aconteceu entre vocês duas no rio?', ['norse/brynhild#2']),
+    c('hogni', 'Quem é a sua mãe?', ['norse/gjukungos#0']),
+    c('gudrun', 'Por que Sigurd esqueceu Brynhild?', ['norse/gjukungos#1']),
+    c('guttorm', 'Como Sigurd matou o dragão?', ['norse/sigurd#2']),
+    c('hogni', 'Quem forjou a espada de Sigurd?', ['norse/sigurd#1']),
+    c('guttorm', 'Como é o salão do rei?', ['norse/aldeia-de-gunnar#0']),
+    c('gudrun', 'Quem é Grani?', ['norse/sigurd#0'], 'nome raro'),
+    c('brynhild', 'O que fica em Gnitaheid?', ['norse/sigurd#2'], 'nome obscuro'),
+    c('hogni', 'Quem e Gjuki?', ['norse/gjukungos#0'], 'sem acento'),
+    c('gunnar', 'Gram', ['norse/sigurd#1'], 'palavra só'),
+  ]),
 ];
 
 function followUp(
@@ -136,6 +177,7 @@ function followUp(
   relevant: string[],
 ): RetrievalCase {
   return {
+    caseId: 'death-of-baldr',
     suspectId,
     question,
     relevant,

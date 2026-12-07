@@ -37,7 +37,7 @@ const configs: [string, KnowledgeBase][] = [
 /** Posição (1, 2, ...) do primeiro trecho certo, ou null se não veio nos K. */
 async function firstHit(kb: KnowledgeBase, c: RetrievalCase): Promise<number | null> {
   const results = await kb.search({
-    caseId: CaseId('death-of-baldr'),
+    caseId: CaseId(c.caseId),
     suspectId: SuspectId(c.suspectId),
     question: c.question,
     limit: K,

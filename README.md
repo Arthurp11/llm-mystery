@@ -27,6 +27,7 @@ packages/
   contracts/     schemas zod compartilhados
 docs/
   CONCEITOS.md   guia de todos os conceitos usados
+  COMO-ADICIONAR-UM-CASO.md  passo a passo para um caso novo (conteúdo, lore e mapa)
   LIMITACOES.md  limitações do LLM local, com exemplos reais e números medidos
   adr/           decisões de arquitetura
 ```
@@ -40,6 +41,7 @@ docs/
 
 ## Regras do jogo
 
+- Cada partida **sorteia um caso**, sem repetir o anterior. Para jogar um caso específico, abra o jogo com `?caso=<id>` (ex.: `?caso=death-of-baldr`).
 - Você tem **15 perguntas** antes do Ragnarök.
 - Pistas vêm de **examinar o cenário** ou de **interrogar** suspeitos.
 - Para acusar, é preciso ter **pelo menos 2 pistas**.

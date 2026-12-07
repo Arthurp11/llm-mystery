@@ -1,5 +1,5 @@
 import { ClueId } from '@mystery/domain';
-import type { CaseScript } from '../../dialogue/scripted-suspect-dialogue.js';
+import type { CaseScript } from '../../../dialogue/scripted-suspect-dialogue.js';
 
 /**
  * Roteiro (sem IA) do caso "A Morte de Baldr".

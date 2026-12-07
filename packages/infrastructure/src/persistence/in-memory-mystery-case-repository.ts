@@ -12,4 +12,9 @@ export class InMemoryMysteryCaseRepository implements MysteryCaseRepository {
   async findById(id: CaseId): Promise<MysteryCase | null> {
     return this.cases.get(id) ?? null;
   }
+
+  /** Na ordem do registro (um Map preserva a ordem de inserção). */
+  async listIds(): Promise<readonly CaseId[]> {
+    return [...this.cases.values()].map((c) => c.id);
+  }
 }

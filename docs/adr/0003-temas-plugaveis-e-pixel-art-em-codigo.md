@@ -1,6 +1,6 @@
 # ADR 0003: Temas plugáveis e pixel art gerada por código
 
-- **Status:** aceito; a parte 2 (pixel art em texto) foi substituída pelo [ADR 0004](0004-arte-com-spritesheets-cc0.md)
+- **Status:** aceito; a parte 1 foi refinada pelo [ADR 0006](0006-varios-casos-mapa-separado-do-tema.md) (o mapa e as posições saíram do tema) e a parte 2 (pixel art em texto) foi substituída pelo [ADR 0004](0004-arte-com-spritesheets-cc0.md)
 - **Data:** 2026-12-05
 
 ## Contexto

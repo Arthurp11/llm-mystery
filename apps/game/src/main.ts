@@ -13,7 +13,11 @@ import './ui/ui.css';
 const uiRoot = document.getElementById('ui');
 if (!uiRoot) throw new Error('Elemento #ui não encontrado no index.html');
 
-const ctx = new GameContext(new ApiClient('/api'), new GameUi(uiRoot));
+// `?caso=<id>` na URL fixa o caso (útil para desenhar um mapa); sem ele, a API sorteia.
+// `|| null`: `?caso=` vazio vale como "sem caso" (sorteio), não como id inválido.
+const forcedCaseId = new URLSearchParams(window.location.search).get('caso')?.trim() || null;
+
+const ctx = new GameContext(new ApiClient('/api'), new GameUi(uiRoot), forcedCaseId);
 
 new Game({
   type: AUTO, // WebGL se disponível, senão Canvas

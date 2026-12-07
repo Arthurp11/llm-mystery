@@ -6,6 +6,7 @@ import type {
   KnowledgeSnippet,
   SuspectDialogueInput,
 } from '@mystery/application';
+import { CaseId } from '@mystery/domain';
 import { buildCase, ids } from '@mystery/domain/testing';
 import { ChainedSuspectDialogue } from './chained-suspect-dialogue.js';
 import { ConversationMemory } from './memory/conversation-memory.js';
@@ -310,6 +311,16 @@ describe('ChainedSuspectDialogue', () => {
       void dialogue.warmUp(warmInput(hodr));
       await Promise.resolve();
       expect(prefills).toHaveLength(1);
+    });
+
+    it('the same suspect in ANOTHER case is another conversation (Loki is in more than one)', async () => {
+      const { llm, prefills } = queued();
+      const dialogue = new ChainedSuspectDialogue(llm);
+      void dialogue.warmUp(warmInput(hodr));
+      void dialogue.warmUp({ ...warmInput(hodr), caseId: CaseId('outro-caso') });
+      await Promise.resolve();
+      expect(prefills.length).toBeGreaterThan(1);
+      expect(prefills[0]!.signal.aborted).toBe(true);
     });
 
     it("a question cancels other suspects' warm-ups, but keeps its own (it is the same reading)", async () => {

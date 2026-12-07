@@ -5,6 +5,7 @@ const clue = { id: 'guided-hand', title: 'A mão guiada', description: '...' };
 const session = () =>
   new GameSession({
     investigationId: 'inv-1',
+    caseId: 'death-of-baldr',
     themeId: 'norse',
     caseTitle: 'Caso',
     victim: 'Baldr',

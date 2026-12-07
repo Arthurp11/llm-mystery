@@ -1,21 +1,24 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { tileIndexMatrix } from '../pixel/textures.js';
 import { ALL_THEMES } from './index.js';
-import type { SheetFrame, TilePoint, TileRect } from './theme.js';
+import type { SheetFrame } from './theme.js';
+
+/** A pasta `public/` do jogo, de onde o navegador baixa as imagens. */
+const PUBLIC = fileURLToPath(new URL('../../public/', import.meta.url));
+
+/** Largura e altura de um PNG, lidas do cabeçalho (o bloco IHDR, nos bytes 16 a 23). */
+function pngSize(path: string): { width: number; height: number } {
+  const bytes = readFileSync(path);
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
 
 /**
- * Testes de CONTEÚDO para todos os temas registrados.
- * Um tema novo (ex.: egípcio) passa por estas mesmas checagens automaticamente.
+ * Testes da ARTE de todos os temas registrados. Um tema novo (ex.: egípcio)
+ * passa por estas mesmas checagens automaticamente. Onde cada coisa fica é
+ * assunto dos mapas (maps/maps.test.ts).
  */
 describe.each(ALL_THEMES.map((t) => [t.id, t] as const))('tema "%s"', (_id, theme) => {
-  const { rows, legend } = theme.map;
-  const width = rows[0]!.length;
-  const height = rows.length;
-  const p = theme.placements;
-  const tileAt = (pt: TilePoint) =>
-    theme.tiles[legend[rows[Math.floor(pt.y)]![Math.floor(pt.x)]!]!];
-  const insideMap = (pt: TilePoint) => pt.x >= 0 && pt.x < width && pt.y >= 0 && pt.y < height;
-
   /** Toda referência a um quadro de folha, com um nome para a mensagem de erro. */
   const frames: [string, SheetFrame][] = [
     ...Object.entries(theme.tiles).flatMap(([name, tile]) =>
@@ -33,35 +36,50 @@ describe.each(ALL_THEMES.map((t) => [t.id, t] as const))('tema "%s"', (_id, them
     ),
   ];
 
-  /** Áreas sólidas das estruturas no mapa, em tiles. */
-  const solidAreas: [string, TileRect][] = p.structures.flatMap(({ structure, at }) => {
-    const f = theme.structures[structure]?.footprint;
-    return f
-      ? [[structure, { x: at.x + f.x, y: at.y + f.y, width: f.width, height: f.height }]]
-      : [];
-  });
-  /** O personagem/objeto ocupa o tile inteiro: basta tocar a área sólida para ficar preso. */
-  const blocked = (pt: TilePoint) =>
-    solidAreas.find(
-      ([, r]) => pt.x < r.x + r.width && pt.x + 1 > r.x && pt.y < r.y + r.height && pt.y + 1 > r.y,
-    );
-
-  it('has a rectangular map using only known tiles', () => {
-    for (const row of rows) {
-      expect(row).toHaveLength(width);
-      for (const ch of row) {
-        expect(legend, `caractere "${ch}" sem legenda`).toHaveProperty(ch);
-        expect(theme.tiles).toHaveProperty(legend[ch]!);
-      }
-    }
-  });
-
   it('only references frames that exist in a declared sheet', () => {
     for (const [name, ref] of frames) {
       const sheet = theme.sheets[ref.sheet];
       expect(sheet, `${name}: folha "${ref.sheet}" não declarada`).toBeDefined();
       expect(Number.isInteger(ref.frame) && ref.frame >= 0, `${name}: quadro inválido`).toBe(true);
       expect(ref.frame, `${name}: quadro fora da folha`).toBeLessThan(sheet!.columns * sheet!.rows);
+    }
+  });
+
+  it('builds variants and autotiles only from tiles that exist', () => {
+    for (const [name, options] of Object.entries(theme.tileVariants ?? {})) {
+      expect(theme.tiles, `variação de "${name}"`).toHaveProperty(name);
+      for (const option of options)
+        expect(theme.tiles, `variação "${option}"`).toHaveProperty(option);
+    }
+    for (const [name, auto] of Object.entries(theme.autotiles ?? {})) {
+      const pieces = [
+        name,
+        ...Object.values(auto.edges),
+        ...(auto.strips ? [...auto.strips.horizontal, ...auto.strips.vertical] : []),
+        ...Object.values(auto.inner ?? {}),
+      ];
+      for (const piece of pieces) {
+        expect(theme.tiles, `autotile "${name}": peça "${piece}"`).toHaveProperty(piece);
+      }
+    }
+  });
+
+  it('finds every sheet and portrait in public/, big enough for its frames', () => {
+    for (const [id, sheet] of Object.entries(theme.sheets)) {
+      const path = PUBLIC + sheet.url;
+      expect(existsSync(path), `folha "${id}": ${sheet.url} não existe`).toBe(true);
+      const { width, height } = pngSize(path);
+      const needed = {
+        width: sheet.columns * (sheet.frameWidth ?? 16),
+        height: sheet.rows * (sheet.frameHeight ?? 16),
+      };
+      expect(width, `folha "${id}": largura`).toBeGreaterThanOrEqual(needed.width);
+      expect(height, `folha "${id}": altura`).toBeGreaterThanOrEqual(needed.height);
+    }
+    for (const [id, art] of Object.entries(theme.characters)) {
+      if (art.portrait) {
+        expect(existsSync(PUBLIC + art.portrait), `retrato de "${id}"`).toBe(true);
+      }
     }
   });
 
@@ -87,60 +105,11 @@ describe.each(ALL_THEMES.map((t) => [t.id, t] as const))('tema "%s"', (_id, them
     }
   });
 
+  it('has the player character', () => {
+    expect(theme.characters).toHaveProperty('player');
+  });
+
   it('credits the art', () => {
     expect(theme.credits.length).toBeGreaterThan(0);
-  });
-
-  it('places people and clues inside the map, on walkable ground and reachable', () => {
-    const points: [string, TilePoint][] = [
-      ['player', p.player],
-      ...Object.entries(p.suspects),
-      ...Object.entries(p.examinables),
-    ];
-    for (const [name, pt] of points) {
-      expect(insideMap(pt), `${name} fora do mapa`).toBe(true);
-      expect(tileAt(pt)?.solid, `${name} está num tile sólido`).toBe(false);
-      expect(blocked(pt)?.[0], `${name} está dentro de uma estrutura`).toBeUndefined();
-    }
-  });
-
-  it('places only existing structures, animations and decorations, touching the map', () => {
-    for (const { structure, at } of p.structures) {
-      const s = theme.structures[structure];
-      expect(s, `estrutura "${structure}" não existe`).toBeDefined();
-      const touches = at.x + s!.width > 0 && at.x < width && at.y + s!.height > 0 && at.y < height;
-      expect(touches, `${structure} em (${at.x}, ${at.y}) está fora do mapa`).toBe(true);
-    }
-    for (const a of p.animations) {
-      expect(theme.animations, `animação "${a.animation}"`).toHaveProperty(a.animation);
-      expect(insideMap(a.at)).toBe(true);
-    }
-    for (const d of p.decorations) {
-      expect(theme.characters, `decoração "${d.character}"`).toHaveProperty(d.character);
-      if (d.fallen) expect(theme.characters[d.character]!.fallen).toBeDefined();
-    }
-  });
-
-  it('has art for every placed suspect and examinable, and for the player', () => {
-    for (const id of [...Object.keys(p.suspects), 'player']) {
-      expect(theme.characters, `sem sprite para "${id}"`).toHaveProperty(id);
-    }
-    for (const id of Object.keys(p.examinables)) {
-      expect(theme.objects, `sem sprite para "${id}"`).toHaveProperty(id);
-    }
-  });
-});
-
-describe('tileIndexMatrix', () => {
-  it('converts the text map into tile indexes and lists the solid ones', () => {
-    const [theme] = ALL_THEMES;
-    const { data, solid } = tileIndexMatrix(theme!);
-    const names = Object.keys(theme!.tiles);
-
-    expect(data).toHaveLength(theme!.map.rows.length);
-    expect(names[data[0]![39]!]).toMatch(/^sky/); // canto superior direito: o céu da Bifröst
-    expect(solid).toContain(names.indexOf('sky'));
-    expect(solid).not.toContain(names.indexOf('snow'));
-    expect(solid).not.toContain(names.indexOf('bridge-top'));
   });
 });

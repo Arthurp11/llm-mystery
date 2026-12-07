@@ -5,6 +5,7 @@ import type { CancelSignal } from '../ports/cancel-signal.js';
 import {
   FakeCaseRepository,
   FakeInvestigationRepository,
+  FixedRandom,
   ScriptedDialogue,
   SequentialIds,
 } from '../testing/fakes.js';
@@ -22,7 +23,12 @@ function setup() {
   return {
     investigations,
     dialogue,
-    start: new StartInvestigation({ cases, investigations, ids: new SequentialIds() }),
+    start: new StartInvestigation({
+      cases,
+      investigations,
+      ids: new SequentialIds(),
+      random: new FixedRandom([0]),
+    }),
     interrogate: new InterrogateSuspect({ cases, investigations, dialogue }),
     examine: new ExamineClue({ cases, investigations }),
     accuse: new MakeAccusation({ cases, investigations }),
@@ -46,6 +52,7 @@ describe('StartInvestigation', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.investigationId).toBe('inv-1');
+    expect(result.value.caseId).toBe(ids.case);
     expect(result.value.maxQuestions).toBe(INVESTIGATION_RULES.maxInterrogations);
     expect(result.value.examinables.map((e) => e.id)).toEqual([ids.sceneClue, ids.otherSceneClue]);
     expect(investigations.saved.has('inv-1')).toBe(true);
@@ -61,6 +68,58 @@ describe('StartInvestigation', () => {
     expect(await start.execute({ caseId: CaseId('nao-existe') })).toEqual({
       ok: false,
       error: 'CASE_NOT_FOUND',
+    });
+  });
+
+  describe('sorteio (sem caseId)', () => {
+    const [a, b, c] = ['caso-a', 'caso-b', 'caso-c'].map((id) => buildCase({ id: CaseId(id) }));
+    const draw = (cases: ReturnType<typeof buildCase>[], random: number[]) =>
+      new StartInvestigation({
+        cases: new FakeCaseRepository(cases),
+        investigations: new FakeInvestigationRepository(),
+        ids: new SequentialIds(),
+        random: new FixedRandom(random),
+      });
+    const caseOf = async (result: ReturnType<StartInvestigation['execute']>) => {
+      const r = await result;
+      return r.ok ? r.value.caseId : r.error;
+    };
+
+    it('uses the random number to pick among all cases', async () => {
+      expect(await caseOf(draw([a!, b!, c!], [0]).execute())).toBe('caso-a');
+      expect(await caseOf(draw([a!, b!, c!], [0.5]).execute())).toBe('caso-b');
+      expect(await caseOf(draw([a!, b!, c!], [0.99]).execute())).toBe('caso-c');
+    });
+
+    it('never repeats the case to avoid, when there is another one', async () => {
+      for (const n of [0, 0.4, 0.6, 0.99]) {
+        const picked = await caseOf(draw([a!, b!, c!], [n]).execute({ avoidCaseId: a!.id }));
+        expect(picked).not.toBe('caso-a');
+      }
+    });
+
+    it('plays the only case even if it was the last one', async () => {
+      expect(await caseOf(draw([a!], [0.7]).execute({ avoidCaseId: a!.id }))).toBe('caso-a');
+    });
+
+    it('ignores an unknown case to avoid', async () => {
+      const picked = await caseOf(draw([a!, b!], [0]).execute({ avoidCaseId: CaseId('sumiu') }));
+      expect(picked).toBe('caso-a');
+    });
+
+    it('stays inside the list even if the random source returns 1', async () => {
+      expect(await caseOf(draw([a!, b!], [1]).execute())).toBe('caso-b');
+    });
+
+    it('fails when there is no case to play', async () => {
+      expect(await caseOf(draw([], [0]).execute())).toBe('CASE_NOT_FOUND');
+    });
+
+    it('ignores the case to avoid when a case is asked for', async () => {
+      const picked = await caseOf(
+        draw([a!, b!], [0]).execute({ caseId: a!.id, avoidCaseId: a!.id }),
+      );
+      expect(picked).toBe('caso-a');
     });
   });
 });

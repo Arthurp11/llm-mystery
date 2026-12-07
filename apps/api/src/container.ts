@@ -14,6 +14,7 @@ import {
   FallbackSuspectDialogue,
   InMemoryInvestigationRepository,
   InMemoryMysteryCaseRepository,
+  MathRandomSource,
   OllamaClient,
   ScriptedSuspectDialogue,
   UuidIdGenerator,
@@ -52,10 +53,11 @@ export function createContainerWith(dialogue: SuspectDialogue): Container {
   const cases = new InMemoryMysteryCaseRepository(ALL_CASES);
   const investigations = new InMemoryInvestigationRepository();
   const ids = new UuidIdGenerator();
+  const random = new MathRandomSource();
 
   // Casos de uso (aplicação), recebendo os adapters pelos ports
   return {
-    startInvestigation: new StartInvestigation({ cases, investigations, ids }),
+    startInvestigation: new StartInvestigation({ cases, investigations, ids, random }),
     interrogateSuspect: new InterrogateSuspect({ cases, investigations, dialogue }),
     prepareInterrogation: new PrepareInterrogation({ cases, investigations, dialogue }),
     examineClue: new ExamineClue({ cases, investigations }),

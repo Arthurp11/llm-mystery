@@ -9,6 +9,7 @@ import {
   type AccuseResponse,
   type ExamineResponse,
   type InterrogateResponse,
+  type StartInvestigationRequest,
   type StartInvestigationResponse,
 } from '@mystery/contracts';
 
@@ -44,8 +45,9 @@ export class ApiClient {
     private readonly fetchFn: FetchFn = (input, init) => fetch(input, init),
   ) {}
 
-  start(caseId: string): Promise<ApiResult<StartInvestigationResponse>> {
-    return this.post('/investigations', { caseId }, StartInvestigationResponseSchema);
+  /** Começa uma partida. Sem `caseId`, a API sorteia (evitando `avoidCaseId`, se houver outro). */
+  start(request: StartInvestigationRequest = {}): Promise<ApiResult<StartInvestigationResponse>> {
+    return this.post('/investigations', request, StartInvestigationResponseSchema);
   }
 
   interrogate(

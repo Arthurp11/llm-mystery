@@ -9,6 +9,8 @@ import type { CaseId, Investigation, InvestigationId, MysteryCase, Result } from
  */
 export interface MysteryCaseRepository {
   findById(id: CaseId): Promise<MysteryCase | null>;
+  /** Ids de todos os casos jogáveis, sempre na mesma ordem (o sorteio depende disso). */
+  listIds(): Promise<readonly CaseId[]>;
 }
 
 /** Outra requisição salvou a mesma partida antes desta (optimistic locking). */

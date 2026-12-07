@@ -33,7 +33,11 @@ export async function investigationRoutes(api: FastifyInstance, container: Conta
     const body = parseBody(StartInvestigationRequestSchema, request.body, reply);
     if (!body) return reply;
 
-    const result = await container.startInvestigation.execute({ caseId: CaseId(body.caseId) });
+    // Sem caseId, o caso de uso sorteia (evitando o último jogado, se o jogo informar).
+    const result = await container.startInvestigation.execute({
+      caseId: body.caseId === undefined ? undefined : CaseId(body.caseId),
+      avoidCaseId: body.avoidCaseId === undefined ? undefined : CaseId(body.avoidCaseId),
+    });
     return send<StartInvestigationResponse>(reply, result, 201);
   });
 

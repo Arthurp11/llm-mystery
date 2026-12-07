@@ -5,18 +5,19 @@ import {
   InterrogateResponseSchema,
   StartInvestigationResponseSchema,
 } from '@mystery/contracts';
+import { ALL_CASES, ALL_CONTENT } from '@mystery/infrastructure';
 import { buildApp } from '../app.js';
 
 /**
  * Testes END-TO-END da API: HTTP → rota → caso de uso → domínio → adapters (memória + roteiro).
  * Cada resposta é validada pelo MESMO contrato que o jogo usa.
  */
-async function startGame() {
+async function startGame(caseId = 'death-of-baldr') {
   const app = buildApp();
   const res = await app.inject({
     method: 'POST',
     url: '/api/investigations',
-    payload: { caseId: 'death-of-baldr' },
+    payload: { caseId },
   });
   expect(res.statusCode).toBe(201);
   const game = StartInvestigationResponseSchema.parse(res.json());
@@ -46,6 +47,19 @@ describe('Investigations API', () => {
     expect(game.maxQuestions).toBe(15);
     expect(game.suspects.map((s) => s.id)).toEqual(['loki', 'hodr', 'heimdall', 'freya', 'tyr']);
     expect(JSON.stringify(game)).not.toMatch(/secret|culprit|Disfarçado/);
+  });
+
+  it('draws one of the registered cases when the game does not ask for one', async () => {
+    const res = await buildApp().inject({
+      method: 'POST',
+      url: '/api/investigations',
+      payload: { avoidCaseId: 'death-of-baldr' },
+    });
+    expect(res.statusCode).toBe(201);
+    const game = StartInvestigationResponseSchema.parse(res.json());
+    expect(ALL_CASES.map((c) => c.id)).toContain(game.caseId);
+    // Com mais de um caso, o último jogado nunca se repete.
+    if (ALL_CASES.length > 1) expect(game.caseId).not.toBe('death-of-baldr');
   });
 
   it('plays a full game: examine, interrogate, fall for the trap and lose', async () => {
@@ -84,6 +98,38 @@ describe('Investigations API', () => {
       status: 'solved',
     });
   });
+
+  describe.each(ALL_CONTENT.map((c) => [c.mysteryCase.title, c] as const))(
+    'caso "%s" com o roteiro (sem IA)',
+    (_title, { mysteryCase, script }) => {
+      it('can be solved end to end: every clue comes out and the culprit is caught', async () => {
+        const { game, examine, interrogate, accuse } = await startGame(mysteryCase.id);
+        expect(game.examinables.map((e) => e.id).sort()).toEqual(
+          mysteryCase.clues
+            .filter((c) => c.source.kind === 'scene')
+            .map((c) => String(c.id))
+            .sort(),
+        );
+
+        for (const { id } of game.examinables) {
+          expect(ExamineResponseSchema.parse((await examine(id)).json()).isNew, id).toBe(true);
+        }
+        for (const clue of mysteryCase.clues) {
+          if (clue.source.kind !== 'testimony') continue;
+          const suspectId = clue.source.suspectId;
+          const [keyword] = script[suspectId]!.reveals.find((r) => r.clueId === clue.id)!.keywords;
+          const res = await interrogate(suspectId, `Me conte sobre ${keyword}, por favor.`);
+          expect(InterrogateResponseSchema.parse(res.json()).newClue?.id, clue.id).toBe(clue.id);
+        }
+
+        const verdict = await accuse(mysteryCase.culprit.id, 'As pistas apontam para essa pessoa.');
+        expect(AccuseResponseSchema.parse(verdict.json())).toMatchObject({
+          correct: true,
+          status: 'solved',
+        });
+      });
+    },
+  );
 
   it('prepares an interrogation (warm-up) without spending a question', async () => {
     const { post, interrogate } = await startGame();
@@ -133,6 +179,15 @@ describe('Investigations API', () => {
       });
       expect(res.statusCode).toBe(404);
       expect(res.json()).toEqual({ error: 'INVESTIGATION_NOT_FOUND' });
+    });
+
+    it('400 for an invalid case to avoid', async () => {
+      const res = await buildApp().inject({
+        method: 'POST',
+        url: '/api/investigations',
+        payload: { avoidCaseId: 'Não É Slug' },
+      });
+      expect(res.statusCode).toBe(400);
     });
 
     it('404 for an unknown case', async () => {

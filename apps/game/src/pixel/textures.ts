@@ -1,5 +1,7 @@
 import type { Scene } from 'phaser';
+import type { CaseMap } from '../maps/case-map.js';
 import type { Theme } from '../themes/theme.js';
+import { resolveGround } from './autotile.js';
 import { seededRandom } from './random.js';
 
 /**
@@ -178,17 +180,20 @@ function positionHash(x: number, y: number): number {
 }
 
 /**
- * Converte o mapa em texto numa matriz de índices de tile (para o Tilemap),
- * aplicando as variações automáticas do tema.
+ * Converte o chão de um mapa (texto) numa matriz de índices de tile (para o
+ * Tilemap): primeiro as bordas automáticas (autotile), depois as variações
+ * do miolo (ex.: neve com tufo), escolhidas pela posição.
  */
-export function tileIndexMatrix(theme: Theme): { data: number[][]; solid: number[] } {
+export function tileIndexMatrix(
+  theme: Theme,
+  ground: CaseMap['ground'],
+): { data: number[][]; solid: number[] } {
   const names = Object.keys(theme.tiles);
   const indexOf = new Map(names.map((name, i) => [name, i]));
   const variants = theme.tileVariants ?? {};
 
-  const data = theme.map.rows.map((row, y) =>
-    [...row].map((ch, x) => {
-      const base = theme.map.legend[ch] ?? '';
+  const data = resolveGround(ground, theme.autotiles).map((row, y) =>
+    row.map((base, x) => {
       const options = variants[base];
       const name = options ? options[positionHash(x, y) % options.length]! : base;
       return indexOf.get(name) ?? 0;

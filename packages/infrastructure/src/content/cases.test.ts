@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { INVESTIGATION_RULES } from '@mystery/domain';
-import { ALL_CASES } from './index.js';
+import { ALL_CASES, ALL_CONTENT } from './index.js';
 
 /**
  * Testes de CONTEÚDO: as invariantes já são checadas no MysteryCase.create
@@ -25,5 +25,47 @@ describe.each(ALL_CASES.map((c) => [c.title, c] as const))('caso "%s"', (_title,
       .flatMap((c) => c.implicates)
       .filter((id) => !mysteryCase.isCulprit(id));
     expect(innocentsImplicated.length).toBeGreaterThan(0);
+  });
+});
+
+describe('registro de casos', () => {
+  it('não repete ids (o sorteio e as rotas usam o id como chave)', () => {
+    const ids = ALL_CASES.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('o dataset de revelação é coerente com o caso (sem LLM)', () => {
+    for (const { mysteryCase, revealCases } of ALL_CONTENT) {
+      const where = mysteryCase.id;
+      for (const c of revealCases) {
+        const suspect = mysteryCase.suspects.find((s) => s.id === c.suspectId);
+        expect(suspect, `${where}: suspeito "${c.suspectId}" não existe`).toBeDefined();
+        if (c.expected === null) continue;
+        // A pista esperada tem de ser um testemunho que ESSE suspeito conhece.
+        const known = mysteryCase.testimonyCluesOf(suspect!.id).map((k) => String(k.id));
+        expect(known, `${where}: ${c.suspectId} não conhece "${c.expected}"`).toContain(c.expected);
+      }
+      // Toda pista de testemunho é testada dos dois lados: revelar quando deve e calar quando não.
+      for (const s of mysteryCase.suspects) {
+        const mine = revealCases.filter((c) => c.suspectId === s.id);
+        for (const clue of mysteryCase.testimonyCluesOf(s.id)) {
+          expect(
+            mine.some((c) => c.expected === clue.id),
+            `${where}: nenhum exemplo revela "${clue.id}"`,
+          ).toBe(true);
+        }
+        expect(
+          mine.some((c) => c.expected === null),
+          `${where}: ${s.id} sem exemplo que deve calar`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('cada roteiro só fala de suspeitos do próprio caso (pega erro de copiar e colar)', () => {
+    for (const { mysteryCase, script } of ALL_CONTENT) {
+      const suspects = mysteryCase.suspects.map((s) => String(s.id));
+      for (const id of Object.keys(script)) expect(suspects, mysteryCase.id).toContain(id);
+    }
   });
 });

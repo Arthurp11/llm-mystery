@@ -193,6 +193,8 @@ Phaser exibe a fala + emoção
 | **Optimistic locking** (versão + `CONFLICT`)                     | `Investigation.version`, `InMemoryInvestigationRepository.save`     |
 | **Adapter roteirizado** (implementação real do port, sem IA)     | `packages/infrastructure/src/dialogue/scripted-suspect-dialogue.ts` |
 | **Testes end-to-end** da API                                     | `apps/api/src/routes/investigations.test.ts`                        |
+| **Aleatoriedade como port** (sorteio do caso, testável)          | `ports/random-source.ts`, `StartInvestigation.drawCase`             |
+| **Registro de casos** (um pacote por caso, uma linha por caso)   | `content/case-content.ts`, `content/index.ts`                       |
 
 **Optimistic vs pessimistic locking.**
 
@@ -201,33 +203,37 @@ Phaser exibe a fala + emoção
 
 ### Front-end
 
-| Conceito                                                 | Onde ver no código                              |
-| -------------------------------------------------------- | ----------------------------------------------- |
-| **Cenas** do Phaser (Boot → Hall)                        | `apps/game/src/scenes`                          |
-| **Game loop** (`update()` ~60x por segundo)              | `HallScene.update`                              |
-| **Tilemap** + colisão por tile                           | `HallScene.createMap`                           |
-| **Física Arcade**, hitbox nos "pés" e _y-sort_           | `HallScene.createSuspects`, `movePlayer`        |
-| **Spritesheets** + tileset do chão montado no boot       | `apps/game/src/pixel/textures.ts`               |
-| **Tiles em camadas** (neve + tufo transparente por cima) | `themes/norse/tiles.ts`                         |
-| **Temas plugáveis** (Open/Closed)                        | `themes/theme.ts` + `themes/index.ts`           |
-| **DOM sobre o canvas** (texto no HTML, mundo no canvas)  | `apps/game/src/ui/game-ui.ts`                   |
-| **Prevenção de XSS** (`textContent`, nunca `innerHTML`)  | `apps/game/src/ui/dom.ts`                       |
-| **Cliente de API** que valida toda resposta              | `apps/game/src/api/api-client.ts`               |
-| **Servidor como fonte da verdade**                       | `GameSession` só espelha o que a API devolveu   |
-| **Injeção de dependência no front**                      | `main.ts` cria o `GameContext` e passa às cenas |
+| Conceito                                                  | Onde ver no código                              |
+| --------------------------------------------------------- | ----------------------------------------------- |
+| **Cenas** do Phaser (Boot → Hall)                         | `apps/game/src/scenes`                          |
+| **Game loop** (`update()` ~60x por segundo)               | `HallScene.update`                              |
+| **Tilemap** + colisão por tile                            | `HallScene.createMap`                           |
+| **Física Arcade**, hitbox nos "pés" e _y-sort_            | `HallScene.createSuspects`, `movePlayer`        |
+| **Spritesheets** + tileset do chão montado no boot        | `apps/game/src/pixel/textures.ts`               |
+| **Tiles em camadas** (neve + tufo transparente por cima)  | `themes/norse/tiles.ts`                         |
+| **Temas plugáveis** (Open/Closed)                         | `themes/theme.ts` + `themes/index.ts`           |
+| **Mapa do caso separado da arte** (Single Responsibility) | `maps/case-map.ts` + `maps/index.ts`            |
+| **Checagem no boot** (o mapa cobre a partida aberta)      | `maps/missing-from-map.ts`, `BootScene`         |
+| **DOM sobre o canvas** (texto no HTML, mundo no canvas)   | `apps/game/src/ui/game-ui.ts`                   |
+| **Prevenção de XSS** (`textContent`, nunca `innerHTML`)   | `apps/game/src/ui/dom.ts`                       |
+| **Cliente de API** que valida toda resposta               | `apps/game/src/api/api-client.ts`               |
+| **Servidor como fonte da verdade**                        | `GameSession` só espelha o que a API devolveu   |
+| **Injeção de dependência no front**                       | `main.ts` cria o `GameContext` e passa às cenas |
 
 ### Arte: spritesheets + efeitos em código
 
-| Conceito                                                                        | Onde ver no código                        |
-| ------------------------------------------------------------------------------- | ----------------------------------------- |
-| **Spritesheet**: uma imagem, vários quadros numerados                           | `public/assets`, `Theme.sheets`           |
-| **Carregamento assíncrono** de imagens (o tema só é conhecido após a API)       | `loadThemeSheets` + `BootScene`           |
-| **Estruturas** (recorte de vários tiles) com **y-sort** e área sólida           | `Theme.structures`, `createStructures`    |
-| **Animação por quadros** (caminhada em 4 direções, fogo, bandeira)              | `createAnimations` em `pixel/textures.ts` |
-| **Variações de tile** por _hash_ da posição (quebra a repetição)                | `tileIndexMatrix` em `pixel/textures.ts`  |
-| **Iluminação falsa**: véu de noite + brilho radial com _blend_ aditivo          | `HallScene.createAtmosphere` / `addLight` |
-| **Partículas** (neve)                                                           | `HallScene.createAtmosphere`              |
-| **Testes de conteúdo** (quadros existem, ninguém preso dentro de uma estrutura) | `themes/themes.test.ts`                   |
+| Conceito                                                                                       | Onde ver no código                           |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| **Spritesheet**: uma imagem, vários quadros numerados                                          | `public/assets`, `Theme.sheets`              |
+| **Carregamento assíncrono** de imagens (o tema só é conhecido após a API)                      | `loadThemeSheets` + `BootScene`              |
+| **Estruturas** (recorte de vários tiles) com **y-sort** e área sólida                          | `Theme.structures`, `createStructures`       |
+| **Animação por quadros** (caminhada em 4 direções, fogo, bandeira)                             | `createAnimations` em `pixel/textures.ts`    |
+| **Variações de tile** por _hash_ da posição (quebra a repetição)                               | `tileIndexMatrix` em `pixel/textures.ts`     |
+| **Iluminação falsa**: véu de noite + brilho radial com _blend_ aditivo                         | `HallScene.createAtmosphere` / `addLight`    |
+| **Partículas** (neve)                                                                          | `HallScene.createAtmosphere`                 |
+| **Autotile**: o mapa diz "rio", e as margens saem sozinhas (4 lados, faixas e cantos internos) | `pixel/autotile.ts`, `Theme.autotiles`       |
+| **Cômodo em corte**: parede do fundo alta e frente baixa, para ver o interior de cima          | `cutawayRoom` em `maps/norse-pieces.ts`      |
+| **Testes de conteúdo** (arquivos e quadros existem, ninguém preso dentro de uma estrutura)     | `themes/themes.test.ts`, `maps/maps.test.ts` |
 
 **Por que um pacote CC0 em vez de arte em código?** Ver o [ADR 0004](adr/0004-arte-com-spritesheets-cc0.md). Em resumo: arte bonita é feita à mão. CC0 é domínio público, então podemos versionar as imagens num repositório aberto. E como só o tema mudou, nenhuma regra do jogo foi tocada.
 
@@ -240,7 +246,7 @@ Phaser exibe a fala + emoção
 | **Prompts versionados** (cada versão num arquivo, nunca editada depois)       | `packages/ai/src/prompts/` (`suspect-v1..v3`, `chained/`)           |
 | **Structured output** com schema montado por pergunta (só pistas conhecidas)  | `prompts/chained/reveal-v2.ts`, `prompts/chained/speech-v1.ts`      |
 | **Privilégio mínimo**: o segredo não vai ao modelo; vai a versão pública      | `Suspect.coverStory`, teste em `chained-suspect-dialogue.test.ts`   |
-| **Eval com dataset rotulado** (acurácia do classificador)                     | `death-of-baldr.reveal-eval.ts`, `pnpm eval:reveal`                 |
+| **Eval com dataset rotulado** (acurácia do classificador)                     | `death-of-baldr/reveal-eval.ts`, `pnpm eval:reveal`                 |
 | **Teto de tokens** (`num_predict`) contra geração em loop                     | `npc-defaults.ts`, `ollama-client.ts`                               |
 | **Decodificação restrita**: o schema vira gramática no Ollama (`format`)      | `packages/infrastructure/src/llm/ollama-client.ts`                  |
 | **Janela de histórico** (só as últimas trocas vão no prompt)                  | `NPC_HISTORY_WINDOW` em `npc-defaults.ts`                           |
@@ -322,6 +328,8 @@ pergunta ─┬─> classificador de pistas (LLM, temperatura 0) ─────
 | **híbrida (RRF)**    | 79%   | 98%   | 0.89 |
 
 A primeira versão do eval (36 perguntas) **não** mostrava vantagem da híbrida: os nomes "raros" eram famosos (Yggdrasil, Sleipnir), e o modelo de embeddings já os conhecia. A diferença apareceu com nomes **obscuros** (Heiðrún, Óðr, Hliðskjálf): 12/12 na híbrida contra 9/12 no vetor. Lição: um eval só mede o que o dataset cobre.
+
+**Com os casos 2 e 3** (72 perguntas, cada uma buscando no próprio caso), a híbrida ficou em 79% de hit@1, **99% de hit@3** e MRR 0.89: a lore nova entrou sem piorar a busca. Um teste sem banco (`lore.test.ts`) confere cada rótulo do dataset: o trecho existe, é do caso da pergunta e o suspeito tem permissão para vê-lo. Sem isso, um rótulo inalcançável viraria um "erro" falso da busca.
 
 **RRF (Reciprocal Rank Fusion).** Cada trecho soma `1 / (60 + posição)` em cada lista onde aparece. Usa só a posição, porque a nota do vetor (cosseno) e a do texto (`ts_rank`) estão em escalas incomparáveis. Quem aparece bem nas duas listas sobe; quem aparece numa só ainda pontua.
 

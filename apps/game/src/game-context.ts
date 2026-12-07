@@ -9,10 +9,17 @@ import type { GameUi } from './ui/game-ui.js';
 export class GameContext {
   /** A partida atual. Nula até o BootScene iniciar uma investigação. */
   session: GameSession | null = null;
+  /** Último caso sorteado (mesmo que o mapa dele tenha falhado): o próximo sorteio o evita. */
+  lastCaseId: string | null = null;
 
+  /**
+   * @param forcedCaseId joga sempre este caso, em vez de sortear (para quem
+   *   está desenhando um mapa: `?caso=death-of-baldr` na URL, ver main.ts).
+   */
   constructor(
     readonly api: ApiClient,
     readonly ui: GameUi,
+    readonly forcedCaseId: string | null = null,
   ) {}
 
   requireSession(): GameSession {
@@ -20,6 +27,3 @@ export class GameContext {
     return this.session;
   }
 }
-
-/** Caso jogado por padrão. Quando houver mais casos, vira uma tela de escolha. */
-export const DEFAULT_CASE_ID = 'death-of-baldr';

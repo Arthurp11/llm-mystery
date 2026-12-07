@@ -34,6 +34,9 @@ export class GameSession {
   get investigationId(): string {
     return this.start.investigationId;
   }
+  get caseId(): string {
+    return this.start.caseId;
+  }
   get themeId(): string {
     return this.start.themeId;
   }
