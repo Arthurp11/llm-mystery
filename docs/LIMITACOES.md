@@ -23,17 +23,18 @@ MEMORY=on pnpm ask loki "..." "..." "..."    # conversa com memória por resumo
 
 ## Resumo
 
-| #   | Limitação                            | Situação                                         |
-| --- | ------------------------------------ | ------------------------------------------------ |
-| 1   | Fala e pista desencontradas          | Resolvida na arquitetura (cadeia)                |
-| 2   | Viés para o "sim" ao decidir a pista | Medida: **48% → 93%**, zero revelações indevidas |
-| 3   | Vazamento do segredo                 | Resolvida por privilégio mínimo                  |
-| 4   | Repetição e bordões                  | Medida: bordões raros; resta depoimento repetido |
-| 5   | Erros de português e invenções       | Invenções reduzidas pelo RAG; o resto, aberto    |
-| 6   | Latência até a 1ª palavra            | Medida: **9,5 → 5,6 s** (cache de prefixo)       |
-| 7   | Um jogador por vez                   | Aceita (é um servidor local)                     |
-| 8   | A busca não liga ideias distantes    | Aberta (medida: 98% de hit@3)                    |
-| 9   | O modelo ignora o trecho encontrado  | Aberta                                           |
+| #   | Limitação                            | Situação                                           |
+| --- | ------------------------------------ | -------------------------------------------------- |
+| 1   | Fala e pista desencontradas          | Resolvida na arquitetura (cadeia)                  |
+| 2   | Viés para o "sim" ao decidir a pista | Medida: **48% → 93%**, zero revelações indevidas   |
+| 3   | Vazamento do segredo                 | Resolvida por privilégio mínimo                    |
+| 4   | Repetição e bordões                  | Medida: bordões raros; resta depoimento repetido   |
+| 5   | Erros de português e invenções       | Invenções reduzidas pelo RAG; o resto, aberto      |
+| 6   | Latência até a 1ª palavra            | Medida: **9,5 → 5,6 s** (cache de prefixo)         |
+| 7   | Um jogador por vez                   | Aceita (é um servidor local)                       |
+| 8   | A busca não liga ideias distantes    | Aberta (medida: 98% de hit@3)                      |
+| 9   | O modelo ignora o trecho encontrado  | Aberta                                             |
+| 10  | Memória (RAM) num Mac de 16 GB       | Medida: `qwen3:4b` economiza 2,4 GB, mas erra mais |
 
 ## 1. Fala e pista desencontradas
 
@@ -258,6 +259,41 @@ Mesmo no pior caso, o aquecimento não atrapalha: a pergunta espera o que falta 
 **Causa.** O nome aparece de passagem, no meio de um parágrafo sobre Freya. Um modelo de 8B não liga a pergunta ao detalhe. A **recuperação** acertou; a **geração** errou. Separar os dois é essencial para saber o que consertar.
 
 **Próximo passo:** o juiz da Fase 7 pode medir a _fidelidade_ (a resposta usa o que foi recuperado?), uma métrica clássica de avaliação de RAG.
+
+## 10. Memória (RAM) num Mac de 16 GB (medida)
+
+**Sintoma.** O jogo trava bastante no MacBook Air M4 de 16 GB.
+
+**Medido.** Com os modelos carregados, o Ollama ocupa **6,3 GB**: o `qwen3:8b` sozinho são 5,3 GB, e o modelo de embeddings mais 1 GB. Somando o Brave (~4 GB entre todas as abas), o VS Code e o Docker (~0,6 GB), passa do que cabe na memória. O macOS começa a usar o disco como memória (_swap_; o `memory_pressure` mostrou quase 1 milhão de _pageouts_ desde que o Mac ligou), e aí tudo engasga, inclusive o jogo.
+
+**Experimento: trocar o modelo dos suspeitos pelo `qwen3:4b`.** Não muda código, só o `.env`: `OLLAMA_MODEL=qwen3:4b`. Medimos com os mesmos evals de sempre, sem mexer nos prompts nem nos rótulos:
+
+| Medida (mesmos evals)                        | `qwen3:8b`   | `qwen3:4b`      |
+| -------------------------------------------- | ------------ | --------------- |
+| Memória do modelo (`ollama ps`)              | 5,3 GB       | **2,9 GB**      |
+| `eval:reveal`, Baldr                         | 93%          | 70% (19/27)     |
+| `eval:reveal`, Hreidmar                      | 94% (29/31)  | 65% (20/31)     |
+| `eval:reveal`, Sigurd                        | 100% (29/29) | 62% (18/29)     |
+| `eval:reveal`, total                         | ~95%         | **66% (57/87)** |
+| Revelou sem dever (o erro grave)             | 0            | 0               |
+| `eval:latency`, 1ª palavra (média, aquecido) | 5,6 s        | **3,1 s**       |
+| `eval:latency`, resposta completa (média)    | —            | 4,2 s           |
+
+**Leitura dos números.**
+
+- **Ganho real:** 2,4 GB a menos e a fala começa quase 2x mais rápido.
+- **Custo alto:** todos os 30 erros do 4b são do mesmo tipo, **deixar de revelar**. Ele fica conservador demais: _"Você saiu do seu posto?"_ ao Heimdall não revela que ele saiu do posto. No jogo, isso significa pistas que não aparecem e um caso que pode ficar impossível de resolver. Pelo menos o erro grave (revelar sem dever) continuou em zero.
+- **A fala também piora** (visto, não medido): o Tyr disse _"arranquei a mão de Fenrir"_ (no mito é o contrário) e _"a fita que amarrei Fenrir"_.
+- **Cuidado com a comparação:** os números do 8b vêm de rodadas anteriores, não da mesma sessão. A diferença (95% contra 66%) é grande demais para ser ruído, mas o calor do Air muda os tempos de uma rodada para outra.
+
+**Decisão.** O padrão continua `qwen3:8b`. O `qwen3:4b` fica como **modo leve**, documentado no `.env.example`, para quem precisa de memória e aceita um jogo mais difícil.
+
+**O que ainda dá para tentar** (cada um com o eval antes e depois):
+
+- **Ajustar o prompt do classificador para o 4b** (ex.: mais exemplos de "sim"). Cuidado: ajustar olhando o mesmo dataset é _overfitting_; o certo seria separar algumas perguntas que só servem para conferir no fim.
+- **Embeddings menores** (`nomic-embed-text`, ~0,3 GB): economiza ~0,7 GB, mas exige reingerir e rodar o `eval:retrieval`.
+- **`OLLAMA_FLASH_ATTENTION=1` e `OLLAMA_KV_CACHE_TYPE=q8_0`** no Ollama: ganho pequeno, sem mexer no projeto.
+- **Fechar as outras abas do navegador** durante o jogo: libera alguns GB sem custo nenhum.
 
 ## O que NÃO é limitação
 

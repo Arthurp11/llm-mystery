@@ -63,7 +63,7 @@ Requisitos: Node 24+, Docker e [Ollama](https://ollama.com).
 corepack enable pnpm
 pnpm install
 cp .env.example .env
-ollama pull qwen3:8b               # o modelo dos suspeitos (~5 GB)
+ollama pull qwen3:8b               # o modelo dos suspeitos (~5 GB; modo leve: qwen3:4b, ver LIMITACOES.md)
 ollama pull qwen3-embedding:0.6b   # o modelo de embeddings (~600 MB)
 pnpm db:up                         # Postgres + pgvector na porta 5433
 pnpm ingest                        # cria as tabelas e indexa a lore
