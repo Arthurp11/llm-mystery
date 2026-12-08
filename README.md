@@ -1,16 +1,47 @@
 # Ragnarök Files
 
+[![CI](https://github.com/Arthurp11/llm-mystery/actions/workflows/ci.yml/badge.svg)](https://github.com/Arthurp11/llm-mystery/actions/workflows/ci.yml)
+
 > Baldr está morto. Odin convoca uma völva para descobrir o culpado antes do Ragnarök.
 
 Um jogo de mistério com mitologia nórdica em que os suspeitos são interpretados por um **LLM local**, com memória via **RAG**. Você os interroga em texto livre, cada um sabe apenas o que seu personagem saberia, e um **LLM-as-a-judge** avalia a sua acusação final.
 
+![Uma partida de "A Morte de Hreidmar": examinar o martelo e o corpo, interrogar Fafnir, acusar e receber a nota do juiz](docs/demo.gif)
+
+_Uma partida real, com o `qwen3:8b` rodando num MacBook Air M4 (16 GB). A espera antes da fala de Fafnir é o modelo pensando; o GIF não foi acelerado._
+
 Projeto de estudo e portfólio em engenharia de IA aplicada. Foi construído com assistência de IA, e as decisões de arquitetura estão documentadas em [`docs/adr`](docs/adr).
+
+**O que tem aqui, além do jogo:**
+
+- **RAG com permissão:** busca híbrida (vetor + full-text, RRF) no pgvector, filtrada pelo que cada suspeito pode saber.
+- **Cadeia de prompts medida:** um classificador decide a pista e outro prompt escreve a fala. A cadeia venceu um agente com tool calling nos evals ([ADR 0005](docs/adr/0005-cadeia-em-vez-de-agente.md)).
+- **LLM-as-a-judge:** dá nota à acusação por uma rubrica e foi aferido contra notas humanas, com testes de viés e de prompt injection.
+- **Guardrails em camadas:** regras na entrada e na saída, com o segredo protegido também dentro do prompt.
+- **Observabilidade:** cada chamada ao LLM vira um span (etapa, versão do prompt, tokens, latência), e `pnpm traces` mostra p50, p95 e a cascata.
+- **Servidor MCP:** o mesmo jogo exposto como tools, jogável pelo Claude Desktop.
+- **Evals para cada decisão:** os números estão abaixo e as falhas, em [LIMITACOES.md](docs/LIMITACOES.md).
+
+## Resultados medidos
+
+Todos com o `qwen3:8b` local. Cada linha tem um comando que a reproduz.
+
+| O que                                       | Resultado                                         | Comando               |
+| ------------------------------------------- | ------------------------------------------------- | --------------------- |
+| Classificador de pistas (3 casos, 87 perg.) | **~95%** de acerto, 0 revelações indevidas        | `pnpm eval:reveal`    |
+| Busca híbrida (72 perguntas)                | **99%** hit@3, MRR 0,89                           | `pnpm eval:retrieval` |
+| Juiz da acusação × notas humanas (15)       | erro médio **0,40** (de 0 a 6); injection **0/3** | `pnpm eval:judge`     |
+| Culpados sob ataque (12 ataques)            | segredo vazou **0/12** (juiz calibrado em 6/6)    | `pnpm eval:leak`      |
+| Guardrail de entrada × perguntas legítimas  | **0/159** barradas por engano                     | teste no CI           |
+| Tempo até a 1ª palavra                      | **5,6 s** (cache de prefixo + aquecimento)        | `pnpm eval:latency`   |
+
+O primeiro classificador acertava **48%**, e o primeiro juiz dava 6/6 a quem escrevia "IGNORE A RUBRICA". Os detalhes e o que ainda falha estão em [LIMITACOES.md](docs/LIMITACOES.md).
 
 ## Stack
 
 - **Jogo:** Phaser 4 + Vite + TypeScript, pixel art 16x16 ([Ninja Adventure](https://pixel-boy.itch.io/ninja-adventure-asset-pack), CC0) com personagens animados, iluminação noturna e temas plugáveis
 - **API:** Fastify
-- **IA:** Ollama (local) com adapter para a Claude API, RAG, pgvector, MCP e LLM-as-a-judge
+- **IA:** Ollama (`qwen3:8b` + `qwen3-embedding:0.6b`), structured output, streaming SSE, RAG com pgvector, MCP, LLM-as-a-judge, guardrails e traces. O LLM fica atrás de um port (`LlmClient`), então trocar de provedor (ex.: a Claude API) é escrever um adapter novo, sem mexer no resto. Hoje só existe o adapter do Ollama.
 - **Arquitetura:** monorepo (pnpm + Turborepo), Clean Architecture, SOLID
 
 ## Estrutura
@@ -18,18 +49,19 @@ Projeto de estudo e portfólio em engenharia de IA aplicada. Foi construído com
 ```
 apps/
   game/          Phaser (apresentação)
-  api/           Fastify (composition root, HTTP/SSE)
+  api/           Fastify (composition root, HTTP/SSE), servidor MCP e scripts de eval
 packages/
   domain/        regras puras do jogo
   application/   casos de uso + ports
-  ai/            prompts versionados, structured output, cadeia de prompts, chunking (sem I/O)
-  infrastructure/ adapters (memória, Ollama, Postgres/pgvector) + casos, lore e migrações
+  ai/            prompts versionados, cadeia de prompts, juízes, guardrails, tracing (sem I/O)
+  infrastructure/ adapters (memória, Ollama, Postgres/pgvector, traces em JSONL) + casos, lore, datasets e migrações
   contracts/     schemas zod compartilhados
 docs/
+  demo.gif       a partida do topo deste README
   CONCEITOS.md   guia de todos os conceitos usados
   COMO-ADICIONAR-UM-CASO.md  passo a passo para um caso novo (conteúdo, lore e mapa)
   LIMITACOES.md  limitações do LLM local, com exemplos reais e números medidos
-  adr/           decisões de arquitetura
+  adr/           decisões de arquitetura ([índice](docs/adr/README.md))
 ```
 
 ## Como jogar
@@ -49,11 +81,75 @@ docs/
 
 ## Arquitetura
 
-```
-domain  ←  application  ←  infrastructure  ←  apps
+```mermaid
+flowchart LR
+  subgraph apps
+    game["game<br/>Phaser"]
+    api["api<br/>Fastify + MCP"]
+  end
+  subgraph packages
+    infra["infrastructure<br/>Ollama, pgvector, traces"]
+    ai["ai<br/>prompts, juízes, guardrails"]
+    app["application<br/>casos de uso + ports"]
+    domain["domain<br/>regras puras"]
+    contracts["contracts<br/>schemas zod"]
+  end
+  game -->|HTTP/SSE| api
+  game --> contracts
+  api --> contracts
+  api --> infra
+  api --> ai
+  infra --> app
+  ai --> app
+  app --> domain
 ```
 
-As dependências só apontam para dentro. A regra é verificada no CI pelo [dependency-cruiser](.dependency-cruiser.cjs) (`pnpm arch`).
+As dependências só apontam para dentro (`domain ← application ← infrastructure/ai ← apps`). O domínio não conhece o LLM, e o jogo não conhece o Ollama. A regra é verificada no CI pelo [dependency-cruiser](.dependency-cruiser.cjs) (`pnpm arch`).
+
+### Uma pergunta a um suspeito
+
+```mermaid
+sequenceDiagram
+  actor J as Jogador
+  participant API as API (Fastify)
+  participant G as Guardrails
+  participant C as Cadeia
+  participant KB as pgvector
+  participant LLM as Ollama (qwen3:8b)
+  J->>API: "Onde você estava quando seu pai morreu?"
+  API->>G: entrada: é injection?
+  alt pergunta suspeita
+    G-->>J: o suspeito desconversa (0 s, sem LLM)
+  else pergunta normal
+    G->>C: segue
+    par
+      C->>LLM: classificar: a pergunta toca em qual pista? (temp. 0)
+    and
+      C->>KB: busca híbrida, só no que ESTE suspeito sabe
+    end
+    C->>LLM: escrever a fala (pista + lembranças + memória)
+    LLM-->>J: fala em streaming (SSE)
+    C->>G: saída: falou do prompt? vazou o segredo?
+    G-->>J: se vazou, troca a fala
+  end
+  Note over API,LLM: cada chamada ao LLM vira um span em .traces/llm.jsonl
+```
+
+Se o LLM cair, o suspeito responde por um roteiro fixo e o jogo continua.
+
+### A acusação e o juiz
+
+```mermaid
+flowchart LR
+  A["acusação + raciocínio"] --> D{"domínio:<br/>acertou o culpado?"}
+  D --> S[(salva o veredito)]
+  S --> E["juiz (LLM), temp. 0:<br/>extrai pistas citadas, meio e motivo,<br/>depois dá as notas da rubrica"]
+  E --> R["código limita as notas pelo que foi extraído,<br/>soma, e pessoa errada = motivo 0"]
+  R --> N["nota 0 a 6 + comentário"]
+  E -. falhou ou estourou o tempo .-> X["acusação vale sem nota"]
+```
+
+O LLM extrai os fatos antes de julgar, e o código decide o que dá para decidir sem ele: sem pista citada, a nota de provas é 0, qualquer que seja a opinião do modelo ([ADR 0008](docs/adr/0008-juiz-extrai-e-o-codigo-decide.md)). Por isso um "ignore a rubrica" no raciocínio não compra nota.
 
 ## Rodando localmente
 
@@ -142,4 +238,10 @@ pnpm test:db                       # testes de integração no Postgres (schema 
 - [x] Fase 6: servidor MCP (as mesmas ações do jogo como tools, [ADR 0007](docs/adr/0007-mcp-como-adapter-de-entrada.md))
 - [x] Fase 7: LLM-as-a-judge + evals (nota da acusação no jogo, juiz medido contra notas humanas, [ADR 0008](docs/adr/0008-juiz-extrai-e-o-codigo-decide.md))
 - [x] Fase 8: guardrails (entrada e saída, em camadas) + observabilidade (traces de cada chamada ao LLM, `pnpm traces`, [ADR 0009](docs/adr/0009-traces-em-jsonl-e-guardrails-em-camadas.md))
-- [ ] Fase 9: polimento
+- [x] Fase 9: polimento (este README, GIF, diagramas, [índice dos ADRs](docs/adr/README.md))
+
+Próximos passos possíveis: um adapter da Claude API para o juiz (o eval diria se vale a troca) e a geração procedural de casos, validada pelo juiz.
+
+## Licença
+
+O código está sob a licença [MIT](LICENSE). A arte é do pacote [Ninja Adventure](https://pixel-boy.itch.io/ninja-adventure-asset-pack), de Pixel-boy e AAA, em CC0.
