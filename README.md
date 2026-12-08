@@ -1,6 +1,6 @@
 # Ragnarök Files
 
-[![CI](https://github.com/Arthurp11/llm-mystery/actions/workflows/ci.yml/badge.svg)](https://github.com/Arthurp11/llm-mystery/actions/workflows/ci.yml)
+[![CI](https://github.com/Arthurp11/ragnarok-files/actions/workflows/ci.yml/badge.svg)](https://github.com/Arthurp11/ragnarok-files/actions/workflows/ci.yml)
 
 > Baldr está morto. Odin convoca uma völva para descobrir o culpado antes do Ragnarök.
 
@@ -202,8 +202,8 @@ No Claude Desktop, em _Settings → Developer → Edit Config_ (`claude_desktop_
     "ragnarok-files": {
       "command": "/caminho/do/node",
       "args": [
-        "/caminho/para/llm-mystery/apps/api/node_modules/tsx/dist/cli.mjs",
-        "/caminho/para/llm-mystery/apps/api/src/mcp.ts"
+        "/caminho/para/ragnarok-files/apps/api/node_modules/tsx/dist/cli.mjs",
+        "/caminho/para/ragnarok-files/apps/api/src/mcp.ts"
       ]
     }
   }
