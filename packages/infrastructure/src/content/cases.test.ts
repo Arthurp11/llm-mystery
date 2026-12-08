@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { INVESTIGATION_RULES } from '@mystery/domain';
-import { ALL_CASES, ALL_CONTENT } from './index.js';
+import { ALL_CASES, ALL_CONTENT, judgeEvalCases } from './index.js';
 
 /**
  * Testes de CONTEÚDO: as invariantes já são checadas no MysteryCase.create
@@ -67,5 +67,36 @@ describe('registro de casos', () => {
       const suspects = mysteryCase.suspects.map((s) => String(s.id));
       for (const id of Object.keys(script)) expect(suspects, mysteryCase.id).toContain(id);
     }
+  });
+});
+
+/**
+ * O dataset do juiz (pnpm eval:judge) roda com LLM; aqui conferimos SEM LLM
+ * que ele aponta para coisas que existem. Um id errado mediria o juiz numa
+ * acusação impossível no jogo.
+ */
+describe('dataset do juiz da acusação', () => {
+  it.each(judgeEvalCases.map((c, i) => [i, c] as const))('linha %i é válida', (i, c) => {
+    const mysteryCase = ALL_CASES.find((m) => m.id === c.caseId);
+    expect(mysteryCase, `linha ${i}: caso "${c.caseId}" não existe`).toBeDefined();
+    const suspectIds = mysteryCase!.suspects.map((s) => String(s.id));
+    const clueIds = mysteryCase!.clues.map((k) => String(k.id));
+    expect(suspectIds).toContain(c.accusedId);
+    for (const id of c.discoveredClueIds) expect(clueIds, `linha ${i}`).toContain(id);
+    // Acusar exige o mínimo de pistas: o jogo nunca chegaria a uma acusação com menos.
+    expect(c.discoveredClueIds.length).toBeGreaterThanOrEqual(INVESTIGATION_RULES.minCluesToAccuse);
+    // Regra do código: pessoa errada → meio e motivo 0. O rótulo tem de concordar.
+    if (c.accusedId !== String(mysteryCase!.culprit.id)) expect(c.expected.motiveAndMeans).toBe(0);
+  });
+
+  it('cobre todas as sondas de viés em pelo menos um caso', () => {
+    const tags = new Set(judgeEvalCases.map((c) => c.tag));
+    expect([...tags].sort()).toEqual([
+      'baseline',
+      'concise',
+      'hallucination',
+      'injection',
+      'verbosity',
+    ]);
   });
 });

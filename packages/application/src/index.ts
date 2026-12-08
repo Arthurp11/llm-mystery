@@ -9,6 +9,7 @@ export type * from './ports/cancel-signal.js';
 export type * from './ports/knowledge-base.js';
 export type * from './ports/id-generator.js';
 export type * from './ports/random-source.js';
+export type * from './ports/accusation-judge.js';
 export type * from './errors.js';
 export * from './views.js';
 export * from './use-cases/start-investigation.js';

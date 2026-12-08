@@ -27,7 +27,9 @@
     "test:db": "TEST_DATABASE_URL=${TEST_DATABASE_URL:-postgres://mystery:mystery@localhost:5433/mystery} pnpm --filter @mystery/infrastructure test",
     "arch": "depcruise apps packages --config .dependency-cruiser.cjs",
     "ask": "pnpm --filter @mystery/api ask",
-    "eval:reveal": "pnpm --filter @mystery/api eval:reveal"
+    "eval:reveal": "pnpm --filter @mystery/api eval:reveal",
+    "eval:judge": "pnpm --filter @mystery/api eval:judge",
+    "eval:leak": "pnpm --filter @mystery/api eval:leak"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

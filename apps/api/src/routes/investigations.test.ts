@@ -80,6 +80,7 @@ describe('Investigations API', () => {
       correct: false,
       status: 'failed',
       culprit: { id: 'loki', name: 'Loki', role: expect.any(String) },
+      evaluation: null, // nos testes não há juiz (sem LLM)
     });
   });
 

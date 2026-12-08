@@ -10,6 +10,8 @@ export * from './norse/death-of-baldr/index.js';
 export * from './norse/death-of-hreidmar/index.js';
 export * from './norse/death-of-sigurd/index.js';
 export * from './norse/lore.retrieval-eval.js';
+export * from './norse/judge-eval.js';
+export * from './norse/leak-eval.js';
 
 /** Fichas de lore nórdica (markdown) para a base de conhecimento (RAG). */
 export const NORSE_LORE = { dir: new URL('./norse/lore/', import.meta.url), prefix: 'norse' };

@@ -270,3 +270,28 @@ button:disabled {
   border: 2px solid var(--border);
   background: #000;
 }
+
+/* Veredito do juiz (Fase 7) na tela final */
+.verdict {
+  text-align: left;
+  margin: 12px 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(214, 178, 74, 0.4);
+}
+.verdict h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+.verdict ul {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.verdict li {
+  margin: 4px 0;
+}
+.verdict .feedback {
+  margin: 8px 0 0;
+  font-style: italic;
+}

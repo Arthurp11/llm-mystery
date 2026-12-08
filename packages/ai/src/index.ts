@@ -20,3 +20,4 @@ export * from './agent/index.js';
 export * from './memory/index.js';
 export * from './eval/index.js';
 export * from './prompts/memory/summary-v1.js';
+export * from './judge/index.js';

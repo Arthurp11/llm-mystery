@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CaseId, ClueId, INVESTIGATION_RULES, InvestigationId, SuspectId } from '@mystery/domain';
 import { buildCase, ids } from '@mystery/domain/testing';
+import type { AccusationJudgeInput, AccusationVerdict } from '../ports/accusation-judge.js';
 import type { CancelSignal } from '../ports/cancel-signal.js';
 import {
   FakeCaseRepository,
@@ -320,8 +321,63 @@ describe('MakeAccusation', () => {
         correct: true,
         status: 'solved',
         culprit: { id: 'loki', name: 'LOKI', role: 'deus' },
+        evaluation: null, // sem juiz configurado
       },
     });
+  });
+
+  it('asks the judge to grade the reasoning, with the answer key and only the discovered clues', async () => {
+    const app = await readyToAccuse();
+    const inputs: AccusationJudgeInput[] = [];
+    const verdict: AccusationVerdict = {
+      evidence: { score: 2, why: 'cita as duas pistas' },
+      motiveAndMeans: { score: 1, why: 'sem motivo' },
+      logic: { score: 2, why: 'coerente' },
+      total: 5,
+      feedback: 'Bom trabalho.',
+    };
+    const accuse = new MakeAccusation({
+      cases: app.cases,
+      investigations: app.investigations,
+      judge: { judge: async (input) => (inputs.push(input), verdict) },
+    });
+
+    const result = await accuse.execute({
+      investigationId: app.investigationId,
+      suspectId: ids.hodr,
+      reasoning: 'Ele jogou o dardo.',
+    });
+
+    expect(result.ok && result.value.evaluation).toEqual(verdict);
+    expect(inputs[0]?.accused.id).toBe(ids.hodr);
+    expect(inputs[0]?.culprit.id).toBe(ids.loki); // o gabarito vai para o juiz
+    expect(inputs[0]?.discoveredClues.map((c) => c.id).sort()).toEqual(
+      [ids.sceneClue, ids.otherSceneClue].sort(),
+    );
+  });
+
+  it('a failing judge does not change the verdict: no grade, same result', async () => {
+    const app = await readyToAccuse();
+    const errors: unknown[] = [];
+    const accuse = new MakeAccusation({
+      cases: app.cases,
+      investigations: app.investigations,
+      judge: {
+        judge: async () => {
+          throw new Error('LLM fora do ar');
+        },
+      },
+      onJudgeError: (e) => errors.push(e),
+    });
+
+    const result = await accuse.execute({
+      investigationId: app.investigationId,
+      suspectId: ids.loki,
+      reasoning: 'Cabelo ruivo.',
+    });
+
+    expect(result).toMatchObject({ ok: true, value: { correct: true, evaluation: null } });
+    expect(errors).toHaveLength(1);
   });
 
   it('persists the failure: a wrong accusation ends the game', async () => {

@@ -28,6 +28,8 @@ const ConfigSchema = z.object({
   // mostrou ganho além do ruído em conversas curtas, e cada resposta custa uma
   // chamada extra ao modelo. Ver docs/LIMITACOES.md.
   MEMORY: z.preprocess(emptyAsUndefined, z.enum(['on', 'off']).default('off')),
+  // JUIZ (Fase 7): um LLM dá nota ao raciocínio da acusação. Só vale com DIALOGUE=llm.
+  JUDGE: z.preprocess(emptyAsUndefined, z.enum(['on', 'off']).default('on')),
   // Modelo de EMBEDDINGS (Fase 4). Trocar de modelo exige reingerir (pnpm ingest).
   EMBEDDING_MODEL: z.preprocess(
     emptyAsUndefined,

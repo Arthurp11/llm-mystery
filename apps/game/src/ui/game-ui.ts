@@ -1,4 +1,9 @@
-import type { AccuseResponse, ClueView, SuspectView } from '@mystery/contracts';
+import type {
+  AccusationEvaluation,
+  AccuseResponse,
+  ClueView,
+  SuspectView,
+} from '@mystery/contracts';
 import type { DialogueLine } from '../state/game-session.js';
 import { el, typewriter } from './dom.js';
 
@@ -312,10 +317,13 @@ export class GameUi {
         return;
       }
       confirm.disabled = true;
+      // O juiz (LLM) lê o raciocínio antes da resposta: pode levar alguns segundos.
+      confirm.textContent = 'Odin pondera o seu raciocínio...';
       const failure = await options.accuse(chosen, reasoning.value);
       if (failure) {
         error.textContent = failure;
         confirm.disabled = false;
+        confirm.textContent = 'Acusar (não há volta)';
       }
     });
 
@@ -352,12 +360,37 @@ export class GameUi {
         { class: `panel panel-center end ${verdict.correct ? 'win' : 'lose'}` },
         el('h1', { text: title }),
         el('p', { text }),
+        ...(verdict.evaluation ? [this.judgeVerdict(verdict.evaluation)] : []),
         this.button('Jogar de novo', () => {
           this.closeModal();
           onRestart();
         }),
       ),
       false,
+    );
+  }
+
+  /** A nota do juiz (LLM-as-a-judge): os 3 critérios da rubrica e o comentário de Odin. */
+  private judgeVerdict(evaluation: AccusationEvaluation): HTMLElement {
+    const row = (label: string, c: AccusationEvaluation['evidence']) =>
+      el(
+        'li',
+        {},
+        el('strong', { text: `${label}: ${'ᛟ'.repeat(c.score)}${'·'.repeat(2 - c.score)} ` }),
+        el('span', { text: c.why }),
+      );
+    return el(
+      'div',
+      { class: 'verdict' },
+      el('h2', { text: `Seu raciocínio: ${evaluation.total}/6` }),
+      el(
+        'ul',
+        {},
+        row('Provas', evaluation.evidence),
+        row('Meio e motivo', evaluation.motiveAndMeans),
+        row('Lógica', evaluation.logic),
+      ),
+      el('p', { class: 'feedback', text: `“${evaluation.feedback}”` }),
     );
   }
 

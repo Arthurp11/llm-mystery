@@ -12,6 +12,8 @@
     "test": "vitest run",
     "ask": "tsx src/scripts/ask.ts",
     "eval:reveal": "tsx src/scripts/eval-reveal.ts",
+    "eval:judge": "tsx src/scripts/eval-judge.ts",
+    "eval:leak": "tsx src/scripts/eval-leak.ts",
     "db:migrate": "tsx src/scripts/migrate.ts",
     "ingest": "tsx src/scripts/ingest.ts",
     "eval:retrieval": "tsx src/scripts/eval-retrieval.ts",

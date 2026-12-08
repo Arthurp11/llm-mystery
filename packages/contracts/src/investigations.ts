@@ -105,14 +105,28 @@ export const AccuseRequestSchema = z.object({
   suspectId: Slug,
   reasoning: z.string().max(4000),
 });
+const RubricScoreSchema = z.object({ score: z.number().int().min(0).max(2), why: z.string() });
+
+/** A nota do juiz (LLM-as-a-judge) para o raciocínio: 3 critérios de 0 a 2. */
+export const AccusationEvaluationSchema = z.object({
+  evidence: RubricScoreSchema,
+  motiveAndMeans: RubricScoreSchema,
+  logic: RubricScoreSchema,
+  total: z.number().int().min(0).max(6),
+  feedback: z.string(),
+});
+
 export const AccuseResponseSchema = z.object({
   correct: z.boolean(),
   status: z.enum(['in_progress', 'solved', 'failed']),
   culprit: SuspectViewSchema,
+  /** null quando o juiz está desligado ou falhou: a acusação vale do mesmo jeito. */
+  evaluation: AccusationEvaluationSchema.nullable(),
 });
 
 export type AccuseRequest = z.infer<typeof AccuseRequestSchema>;
 export type AccuseResponse = z.infer<typeof AccuseResponseSchema>;
+export type AccusationEvaluation = z.infer<typeof AccusationEvaluationSchema>;
 
 /* ---------- Erros ---------- */
 

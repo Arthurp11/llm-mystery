@@ -1,4 +1,5 @@
 import {
+  type AccusationJudge,
   ExamineClue,
   InterrogateSuspect,
   MakeAccusation,
@@ -6,7 +7,7 @@ import {
   StartInvestigation,
   type SuspectDialogue,
 } from '@mystery/application';
-import { ChainedSuspectDialogue, ConversationMemory } from '@mystery/ai';
+import { ChainedSuspectDialogue, ConversationMemory, LlmAccusationJudge } from '@mystery/ai';
 import {
   ALL_CASES,
   ALL_SCRIPTS,
@@ -43,12 +44,12 @@ export interface Container {
  * Sem `config` (ex.: nos testes), usa só o roteiro: rápido e previsível.
  */
 export function createContainer(config?: DialogueConfig): Container {
-  const { dialogue, close } = createDialogue(config);
-  return { ...createContainerWith(dialogue), close };
+  const { dialogue, judge, close } = createDialogue(config);
+  return { ...createContainerWith(dialogue, judge), close };
 }
 
-/** Monta o container com um diálogo já escolhido (os testes usam para plugar um dublê). */
-export function createContainerWith(dialogue: SuspectDialogue): Container {
+/** Monta o container com um diálogo (e juiz) já escolhidos (os testes usam para plugar dublês). */
+export function createContainerWith(dialogue: SuspectDialogue, judge?: AccusationJudge): Container {
   // Adapters (infraestrutura)
   const cases = new InMemoryMysteryCaseRepository(ALL_CASES);
   const investigations = new InMemoryInvestigationRepository();
@@ -61,7 +62,12 @@ export function createContainerWith(dialogue: SuspectDialogue): Container {
     interrogateSuspect: new InterrogateSuspect({ cases, investigations, dialogue }),
     prepareInterrogation: new PrepareInterrogation({ cases, investigations, dialogue }),
     examineClue: new ExamineClue({ cases, investigations }),
-    makeAccusation: new MakeAccusation({ cases, investigations }),
+    makeAccusation: new MakeAccusation({
+      cases,
+      investigations,
+      judge,
+      onJudgeError: (error) => console.warn('[juiz] falhou, acusação sem nota:', error),
+    }),
     close: async () => {},
   };
 }
@@ -74,6 +80,7 @@ type DialogueConfig = Pick<
   | 'LLM_TIMEOUT_MS'
   | 'RAG'
   | 'MEMORY'
+  | 'JUDGE'
   | 'EMBEDDING_MODEL'
   | 'DATABASE_URL'
 >;
@@ -81,6 +88,7 @@ type DialogueConfig = Pick<
 /** LLM (com a memória dos suspeitos e o roteiro como plano B), ou só o roteiro. */
 function createDialogue(config?: DialogueConfig): {
   dialogue: SuspectDialogue;
+  judge?: AccusationJudge;
   close: () => Promise<void>;
 } {
   const scripted = new ScriptedSuspectDialogue(ALL_SCRIPTS);
@@ -119,5 +127,8 @@ function createDialogue(config?: DialogueConfig): {
       onFallback: (error) => console.warn('[diálogo] LLM falhou, usando o roteiro:', error),
     },
   );
-  return { dialogue, close: async () => rag?.db.end() };
+  // O juiz usa o mesmo modelo local (Fase 7). Um modelo mais forte só para ele
+  // seria o próximo passo: o port AccusationJudge não muda.
+  const judge = config.JUDGE === 'on' ? new LlmAccusationJudge(llm) : undefined;
+  return { dialogue, judge, close: async () => rag?.db.end() };
 }
