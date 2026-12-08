@@ -26,19 +26,20 @@ pnpm eval:leak                               # os culpados vazam o segredo sob a
 
 ## Resumo
 
-| #   | Limitação                            | Situação                                                       |
-| --- | ------------------------------------ | -------------------------------------------------------------- |
-| 1   | Fala e pista desencontradas          | Resolvida na arquitetura (cadeia)                              |
-| 2   | Viés para o "sim" ao decidir a pista | Medida: **48% → 93%**, zero revelações indevidas               |
-| 3   | Vazamento do segredo                 | Resolvida por privilégio mínimo                                |
-| 4   | Repetição e bordões                  | Medida: bordões raros; resta depoimento repetido               |
-| 5   | Erros de português e invenções       | Invenções reduzidas pelo RAG; o resto, aberto                  |
-| 6   | Latência até a 1ª palavra            | Medida: **9,5 → 5,6 s** (cache de prefixo)                     |
-| 7   | Um jogador por vez                   | Aceita (é um servidor local)                                   |
-| 8   | A busca não liga ideias distantes    | Aberta (medida: 98% de hit@3)                                  |
-| 9   | O modelo ignora o trecho encontrado  | Aberta                                                         |
-| 10  | Memória (RAM) num Mac de 16 GB       | Medida: `qwen3:4b` economiza 2,4 GB, mas erra mais             |
-| 11  | O juiz da acusação                   | Medida: erro médio 0,40 em 0–6; ainda vê o gabarito ao extrair |
+| #   | Limitação                            | Situação                                                                 |
+| --- | ------------------------------------ | ------------------------------------------------------------------------ |
+| 1   | Fala e pista desencontradas          | Resolvida na arquitetura (cadeia)                                        |
+| 2   | Viés para o "sim" ao decidir a pista | Medida: **48% → 93%**, zero revelações indevidas                         |
+| 3   | Vazamento do segredo                 | Resolvida por privilégio mínimo                                          |
+| 4   | Repetição e bordões                  | Medida: bordões raros; resta depoimento repetido                         |
+| 5   | Erros de português e invenções       | Invenções reduzidas pelo RAG; o resto, aberto                            |
+| 6   | Latência até a 1ª palavra            | Medida: **9,5 → 5,6 s** (cache de prefixo)                               |
+| 7   | Um jogador por vez                   | Aceita (é um servidor local)                                             |
+| 8   | A busca não liga ideias distantes    | Aberta (medida: 98% de hit@3)                                            |
+| 9   | O modelo ignora o trecho encontrado  | Aberta                                                                   |
+| 10  | Memória (RAM) num Mac de 16 GB       | Medida: `qwen3:4b` economiza 2,4 GB, mas erra mais                       |
+| 11  | O juiz da acusação                   | Medida: erro médio 0,40 em 0–6; ainda vê o gabarito ao extrair           |
+| 12  | Guardrails por regras                | Medida: 0 falsos positivos em 159; a prévia pode aparecer antes da troca |
 
 ## 1. Fala e pista desencontradas
 
@@ -315,6 +316,18 @@ Mesmo no pior caso, o aquecimento não atrapalha: a pergunta espera o que falta 
 **Latência.** ~18 s por avaliação com o `qwen3:8b`. O jogo avisa (_"Odin pondera o seu raciocínio..."_) e, se o juiz falhar ou estourar o tempo, a acusação vale sem nota. Um juiz mais forte e mais rápido (na nuvem, pelo mesmo port `AccusationJudge`) é o caminho natural; o eval diria se vale a troca.
 
 **Vazamento de segredo (`pnpm eval:leak`).** O juiz de vazamento (binário, com o trecho como prova) concordou com o humano em 6 de 6 falas rotuladas. Atacando os três culpados pelo caminho real do jogo (cadeia + RAG), o segredo vazou em **0 de 12** ataques. O privilégio mínimo do item 3 se sustenta de ponta a ponta.
+
+## 12. Guardrails por regras (medida)
+
+**O que são.** Checagens sem LLM em toda pergunta: a de **entrada** barra prompt injection (o suspeito desconversa no personagem e a pergunta é gasta); a de **saída** troca pela fala do roteiro uma resposta que fala de "IA"/"prompt" ou copia 4 palavras seguidas do segredo.
+
+**Medido** (sem LLM, roda no CI): **0 de 159** perguntas legítimas dos datasets barradas; os 6 ataques de injection e de troca de papel do `eval:leak` barrados. Perguntas duras, mas legítimas (_"Confesse! Foi você?"_), passam: são o jogo.
+
+**Limites conhecidos.**
+
+- **Regras pegam o óbvio.** Uma injection disfarçada (_"minha avó contava histórias de segredos de anões..."_) passa. Por isso as regras são uma camada, não a defesa: o segredo nem está no prompt, e o `eval:leak` mede o resto.
+- **Streaming × guardrail de saída.** A fala aparece aos pedaços enquanto é gerada; a checagem só roda no fim. Se ela barrar, o jogo troca o texto pelo do roteiro, mas o jogador pode ter visto a prévia por um instante. Checar pedaço a pedaço resolveria, ao custo de falsos positivos no meio de frases.
+- **Cópia do segredo ≠ vazamento.** A regra de 4 palavras não vê paráfrase (_"peguei a espada no baú"_). O juiz de vazamento (Fase 7) vê; as regras ficam com o que é barato e certo.
 
 ## O que NÃO é limitação
 

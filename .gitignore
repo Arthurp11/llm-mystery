@@ -7,3 +7,6 @@ coverage/
 !.env.example
 .DS_Store
 *.log
+
+# Traces do LLM (Fase 8): gerados localmente, podem conter falas do jogador
+.traces/

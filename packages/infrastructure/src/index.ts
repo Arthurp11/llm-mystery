@@ -16,4 +16,5 @@ export * from './knowledge/pg-knowledge-base.js';
 export * from './knowledge/fail-soft-knowledge-base.js';
 export * from './knowledge/ingest.js';
 export * from './knowledge/lore-loader.js';
+export * from './observability/jsonl-trace-sink.js';
 export * from './content/index.js';

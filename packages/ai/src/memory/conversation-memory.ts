@@ -65,6 +65,7 @@ export class ConversationMemory {
         temperature: 0, // resumo: fiel, não criativo
         maxTokens: 250,
         signal: cancel,
+        trace: { step: 'summary' },
       })
       .then(({ resumo }) => {
         if (!cancel.aborted) this.store(key, resumo.trim());

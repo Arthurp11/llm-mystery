@@ -58,6 +58,7 @@ export class LlmSuspectDialogue implements SuspectDialogue {
     const reply = await this.llm.generateObject({
       messages: this.prompt.build(input, this.historyWindow),
       schema: suspectReplySchema(input.knownClues.map((c) => c.id)),
+      trace: { step: 'speech', promptVersion: this.prompt.version },
       temperature: this.temperature,
       sampling: this.sampling,
       maxTokens: SPEECH_MAX_TOKENS,

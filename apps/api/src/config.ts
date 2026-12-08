@@ -30,6 +30,10 @@ const ConfigSchema = z.object({
   MEMORY: z.preprocess(emptyAsUndefined, z.enum(['on', 'off']).default('off')),
   // JUIZ (Fase 7): um LLM dá nota ao raciocínio da acusação. Só vale com DIALOGUE=llm.
   JUDGE: z.preprocess(emptyAsUndefined, z.enum(['on', 'off']).default('on')),
+  // OBSERVABILIDADE (Fase 8): cada chamada ao LLM vira uma linha em TRACES_FILE (pnpm traces).
+  TRACES: z.preprocess(emptyAsUndefined, z.enum(['on', 'off']).default('on')),
+  // GUARDRAILS (Fase 8): checagens de entrada e saída do diálogo. "off" só para comparar.
+  GUARDRAILS: z.preprocess(emptyAsUndefined, z.enum(['on', 'off']).default('on')),
   // Modelo de EMBEDDINGS (Fase 4). Trocar de modelo exige reingerir (pnpm ingest).
   EMBEDDING_MODEL: z.preprocess(
     emptyAsUndefined,

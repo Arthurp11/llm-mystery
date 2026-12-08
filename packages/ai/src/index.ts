@@ -21,3 +21,5 @@ export * from './memory/index.js';
 export * from './eval/index.js';
 export * from './prompts/memory/summary-v1.js';
 export * from './judge/index.js';
+export * from './guardrails/index.js';
+export * from './observability/index.js';

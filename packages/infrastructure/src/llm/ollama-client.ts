@@ -5,6 +5,7 @@ import {
   type ChatWithToolsRequest,
   type GenerateObjectRequest,
   type LlmClient,
+  type LlmUsage,
   type LlmMessage,
   type PrefillRequest,
   type ToolDefinition,
@@ -36,14 +37,7 @@ export interface OllamaClientOptions {
  * Ollama reaproveitou do cache de prefixo (medido: o log interno mostra 125
  * lidos, a API devolve 485). O efeito do cache aparece em `promptMs`.
  */
-export interface OllamaUsage {
-  readonly promptTokens: number;
-  readonly promptMs: number;
-  readonly outputTokens: number;
-  readonly outputMs: number;
-  /** Tempo carregando o modelo na memória (só na 1ª chamada, com o modelo "frio"). */
-  readonly loadMs: number;
-}
+export type OllamaUsage = LlmUsage;
 
 /** Uma resposta do /api/chat. No streaming, chega uma destas por linha, cada uma com um pedaço. */
 const ChatChunkSchema = z.object({
@@ -111,8 +105,8 @@ export class OllamaClient implements LlmClient {
         request.signal,
       );
       content = stream
-        ? await readStream(res, request.onPartialJson!, this.reportUsage)
-        : contentOf(await res.json().catch(() => null), this.reportUsage);
+        ? await readStream(res, request.onPartialJson!, this.usageReporter(request))
+        : contentOf(await res.json().catch(() => null), this.usageReporter(request));
     } catch (cause) {
       throw this.failure(cause, request.signal);
     }
@@ -141,13 +135,19 @@ export class OllamaClient implements LlmClient {
       throw this.failure(cause, request.signal);
     }
     const chunk = ChatChunkSchema.safeParse(json);
-    if (chunk.success) this.reportUsage(chunk.data);
+    if (chunk.success) this.usageReporter(request)(chunk.data);
     return turnOf(json);
   }
 
-  private readonly reportUsage = (chunk: ChatChunk) => {
-    if (chunk.done && this.options.onUsage) this.options.onUsage(usageOf(chunk));
-  };
+  /** Avisa o uso ao callback do cliente (todas as chamadas) e ao do pedido (só esta). */
+  private usageReporter(request: { onUsage?: (usage: LlmUsage) => void }) {
+    return (chunk: ChatChunk) => {
+      if (!chunk.done) return;
+      const usage = usageOf(chunk);
+      this.options.onUsage?.(usage);
+      request.onUsage?.(usage);
+    };
+  }
 
   /**
    * LER SEM RESPONDER: manda as mensagens e pede só 1 token (o mínimo que o
@@ -166,7 +166,7 @@ export class OllamaClient implements LlmClient {
         request.signal,
       );
       const chunk = ChatChunkSchema.safeParse(await res.json().catch(() => null));
-      if (chunk.success) this.reportUsage(chunk.data);
+      if (chunk.success) this.usageReporter(request)(chunk.data);
     } catch (cause) {
       throw this.failure(cause, request.signal);
     }

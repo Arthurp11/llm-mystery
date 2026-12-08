@@ -73,6 +73,7 @@ export async function runAgent<S extends z.ZodType>(
       temperature: request.temperature,
       maxTokens: request.maxTokens,
       signal: request.signal,
+      trace: { step: 'agent-plan' },
     });
     if (reply.toolCalls.length === 0) {
       return { kind: 'answered', content: reply.content, steps };

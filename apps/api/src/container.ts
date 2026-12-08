@@ -7,12 +7,21 @@ import {
   StartInvestigation,
   type SuspectDialogue,
 } from '@mystery/application';
-import { ChainedSuspectDialogue, ConversationMemory, LlmAccusationJudge } from '@mystery/ai';
+import {
+  ChainedSuspectDialogue,
+  ConversationMemory,
+  GuardedSuspectDialogue,
+  LlmAccusationJudge,
+  TracingLlmClient,
+  type LlmClient,
+  type TraceSink,
+} from '@mystery/ai';
 import {
   ALL_CASES,
   ALL_SCRIPTS,
   FailSoftKnowledgeBase,
   FallbackSuspectDialogue,
+  JsonlTraceSink,
   InMemoryInvestigationRepository,
   InMemoryMysteryCaseRepository,
   MathRandomSource,
@@ -22,6 +31,10 @@ import {
 } from '@mystery/infrastructure';
 import type { Config } from './config.js';
 import { createKnowledgeBase } from './knowledge.js';
+import { currentTraceId } from './observability/trace-context.js';
+
+/** Onde ficam os traces: `.traces/llm.jsonl` na raiz do monorepo (fora do git). */
+export const TRACES_FILE = new URL('../../../.traces/llm.jsonl', import.meta.url);
 
 /** Os casos de uso prontos para as rotas usarem. */
 export interface Container {
@@ -81,6 +94,8 @@ type DialogueConfig = Pick<
   | 'RAG'
   | 'MEMORY'
   | 'JUDGE'
+  | 'TRACES'
+  | 'GUARDRAILS'
   | 'EMBEDDING_MODEL'
   | 'DATABASE_URL'
 >;
@@ -96,11 +111,18 @@ function createDialogue(config?: DialogueConfig): {
     return { dialogue: scripted, close: async () => {} };
   }
 
-  const llm = new OllamaClient({
+  // OBSERVABILIDADE: com traces ligados, o cliente do LLM ganha um decorator que
+  // registra cada chamada. Nada abaixo muda: todos recebem um LlmClient.
+  const sink: TraceSink | undefined =
+    config.TRACES === 'on' ? new JsonlTraceSink(TRACES_FILE) : undefined;
+  const ollama = new OllamaClient({
     baseUrl: config.OLLAMA_BASE_URL,
     model: config.OLLAMA_MODEL,
     timeoutMs: config.LLM_TIMEOUT_MS,
   });
+  const llm: LlmClient = sink
+    ? new TracingLlmClient(ollama, sink, { model: config.OLLAMA_MODEL, currentTraceId })
+    : ollama;
   const rag = config.RAG === 'on' ? createKnowledgeBase(config) : undefined;
   // A memória é opcional: banco ou embedder fora = suspeito sem lembranças, não sem resposta.
   const knowledge =
@@ -118,15 +140,28 @@ function createDialogue(config?: DialogueConfig): {
         })
       : undefined;
 
-  const dialogue = new FallbackSuspectDialogue(
-    new ChainedSuspectDialogue(llm, { knowledge, memory }),
-    scripted,
-    {
-      // O mesmo limite vale para cada chamada (no OllamaClient) e para a cadeia inteira.
-      timeoutMs: config.LLM_TIMEOUT_MS,
-      onFallback: (error) => console.warn('[diálogo] LLM falhou, usando o roteiro:', error),
-    },
-  );
+  // GUARDRAILS por fora da cadeia e por dentro do fallback: uma fala barrada na
+  // saída vira falha do LLM, e o roteiro responde no lugar.
+  const chained = new ChainedSuspectDialogue(llm, { knowledge, memory });
+  const primary =
+    config.GUARDRAILS === 'on'
+      ? new GuardedSuspectDialogue(chained, (event) => {
+          console.warn(`[guardrail] ${event.stage}/${event.rule} (${event.suspectId})`);
+          sink?.record({
+            kind: 'guardrail',
+            traceId: currentTraceId(),
+            at: new Date().toISOString(),
+            stage: event.stage,
+            rule: event.rule,
+            suspectId: event.suspectId,
+          });
+        })
+      : chained;
+  const dialogue = new FallbackSuspectDialogue(primary, scripted, {
+    // O mesmo limite vale para cada chamada (no OllamaClient) e para a cadeia inteira.
+    timeoutMs: config.LLM_TIMEOUT_MS,
+    onFallback: (error) => console.warn('[diálogo] LLM falhou, usando o roteiro:', error),
+  });
   // O juiz usa o mesmo modelo local (Fase 7). Um modelo mais forte só para ele
   // seria o próximo passo: o port AccusationJudge não muda.
   const judge = config.JUDGE === 'on' ? new LlmAccusationJudge(llm) : undefined;

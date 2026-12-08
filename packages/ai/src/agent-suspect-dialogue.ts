@@ -103,6 +103,7 @@ export class AgentSuspectDialogue implements SuspectDialogue {
     const speech = await this.llm.generateObject({
       messages: this.speech.buildMessages(input, plan.clue, this.historyWindow, plan.knowledge),
       schema: speechSchema,
+      trace: { step: 'speech', promptVersion: this.speech.version },
       temperature: this.temperature,
       sampling: this.sampling,
       maxTokens: SPEECH_MAX_TOKENS,

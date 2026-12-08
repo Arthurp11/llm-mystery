@@ -34,6 +34,7 @@ export class LlmAccusationJudge implements AccusationJudge {
       schema: this.prompt.schema(input),
       temperature: 0,
       maxTokens: JUDGE_MAX_TOKENS,
+      trace: { step: 'judge', promptVersion: this.prompt.version },
     });
     const raw = this.prompt.interpret(result, input);
 

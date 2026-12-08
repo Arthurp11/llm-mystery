@@ -29,7 +29,8 @@
     "ask": "pnpm --filter @mystery/api ask",
     "eval:reveal": "pnpm --filter @mystery/api eval:reveal",
     "eval:judge": "pnpm --filter @mystery/api eval:judge",
-    "eval:leak": "pnpm --filter @mystery/api eval:leak"
+    "eval:leak": "pnpm --filter @mystery/api eval:leak",
+    "traces": "pnpm --filter @mystery/api traces"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

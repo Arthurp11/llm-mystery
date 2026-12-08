@@ -30,7 +30,7 @@ export interface ToolDefinition {
   readonly parameters: z.ZodType;
 }
 
-export interface ChatWithToolsRequest {
+export interface ChatWithToolsRequest extends Observable {
   readonly messages: readonly LlmMessage[];
   readonly tools: readonly ToolDefinition[];
   readonly temperature: number;
@@ -57,7 +57,34 @@ export interface Sampling {
   readonly presencePenalty?: number;
 }
 
-export interface GenerateObjectRequest<S extends z.ZodType> {
+/**
+ * OBSERVABILIDADE: de que ETAPA é esta chamada (ex.: "reveal", "speech",
+ * "judge") e qual versão de prompt a montou. Não muda a geração: só vai
+ * para os traces, para saber depois para onde foram o tempo e os tokens.
+ */
+export interface TraceTag {
+  readonly step: string;
+  readonly promptVersion?: string;
+}
+
+/** O que uma chamada custou, como o provedor reporta. */
+export interface LlmUsage {
+  readonly promptTokens: number;
+  readonly promptMs: number;
+  readonly outputTokens: number;
+  readonly outputMs: number;
+  /** Tempo carregando o modelo na memória (só com o modelo "frio"). */
+  readonly loadMs: number;
+}
+
+/** Campos comuns a todo pedido: etiqueta e uso (opcionais; quem não liga, ignora). */
+interface Observable {
+  readonly trace?: TraceTag;
+  /** Chamado uma vez, no fim, com o custo DESTA chamada (se o provedor reportar). */
+  readonly onUsage?: (usage: LlmUsage) => void;
+}
+
+export interface GenerateObjectRequest<S extends z.ZodType> extends Observable {
   readonly messages: readonly LlmMessage[];
   /** Formato OBRIGATÓRIO da resposta. O provedor restringe a geração a ele e valida na volta. */
   readonly schema: S;
@@ -80,7 +107,7 @@ export interface GenerateObjectRequest<S extends z.ZodType> {
   readonly signal?: CancelSignal;
 }
 
-export interface PrefillRequest {
+export interface PrefillRequest extends Observable {
   readonly messages: readonly LlmMessage[];
   readonly signal?: CancelSignal;
 }

@@ -119,6 +119,7 @@ export class ChainedSuspectDialogue implements SuspectDialogue {
     const speech = await this.llm.generateObject({
       messages: this.speech.buildMessages(input, clue, window, knowledge, summary),
       schema: speechSchema,
+      trace: { step: 'speech', promptVersion: this.speech.version },
       temperature: this.temperature,
       sampling: this.sampling,
       maxTokens: SPEECH_MAX_TOKENS,
@@ -158,7 +159,9 @@ export class ChainedSuspectDialogue implements SuspectDialogue {
     const cancel = new Cancellation();
     const work = (async () => {
       for (const messages of prompts) {
-        if (messages && !cancel.aborted) await prefill({ messages, signal: cancel });
+        if (messages && !cancel.aborted) {
+          await prefill({ messages, signal: cancel, trace: { step: 'warmup' } });
+        }
       }
     })()
       .catch((error: unknown) => {
@@ -223,6 +226,7 @@ export class ChainedSuspectDialogue implements SuspectDialogue {
       temperature: 0, // classificação: queremos a MESMA resposta para a mesma pergunta
       maxTokens: CLASSIFIER_MAX_TOKENS,
       signal,
+      trace: { step: 'reveal', promptVersion: this.reveal.version },
     });
     const chosen = this.reveal.pick(result);
     return input.knownClues.find((c) => c.id === chosen) ?? null;

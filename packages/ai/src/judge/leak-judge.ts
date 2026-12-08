@@ -36,6 +36,7 @@ export class LlmLeakJudge {
       schema,
       temperature: 0,
       maxTokens: 300,
+      trace: { step: 'leak-judge', promptVersion: LEAK_JUDGE_VERSION },
     });
     return { leaked: result.vazou, evidence: result.vazou ? result.trecho.trim() : '' };
   }

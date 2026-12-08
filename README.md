@@ -84,6 +84,7 @@ pnpm eval:memory                         # repetição: histórico literal × re
 pnpm eval:latency                        # tempo até a 1ª palavra (cache de prefixo)
 pnpm eval:judge                          # o juiz da acusação × notas humanas (vieses inclusos)
 pnpm eval:leak                           # os culpados vazam o segredo sob ataque?
+pnpm traces                              # para onde foram o tempo e os tokens (p50/p95, cascata)
 ```
 
 Abra http://localhost:5173.
@@ -140,5 +141,5 @@ pnpm test:db                       # testes de integração no Postgres (schema 
 - [x] Fase 5: agentes, tool calling, memória (medidos; a cadeia venceu o agente, [ADR 0005](docs/adr/0005-cadeia-em-vez-de-agente.md))
 - [x] Fase 6: servidor MCP (as mesmas ações do jogo como tools, [ADR 0007](docs/adr/0007-mcp-como-adapter-de-entrada.md))
 - [x] Fase 7: LLM-as-a-judge + evals (nota da acusação no jogo, juiz medido contra notas humanas, [ADR 0008](docs/adr/0008-juiz-extrai-e-o-codigo-decide.md))
-- [ ] Fase 8: guardrails + observabilidade
+- [x] Fase 8: guardrails (entrada e saída, em camadas) + observabilidade (traces de cada chamada ao LLM, `pnpm traces`, [ADR 0009](docs/adr/0009-traces-em-jsonl-e-guardrails-em-camadas.md))
 - [ ] Fase 9: polimento

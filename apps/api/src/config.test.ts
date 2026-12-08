@@ -11,6 +11,8 @@ const DEFAULTS = {
   RAG: 'on',
   MEMORY: 'off',
   JUDGE: 'on',
+  TRACES: 'on',
+  GUARDRAILS: 'on',
   EMBEDDING_MODEL: 'qwen3-embedding:0.6b',
   DATABASE_URL: 'postgres://mystery:mystery@localhost:5433/mystery',
 };

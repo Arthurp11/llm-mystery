@@ -20,7 +20,8 @@
     "eval:agent": "tsx src/scripts/eval-agent.ts",
     "eval:memory": "tsx src/scripts/eval-memory.ts",
     "eval:latency": "tsx src/scripts/eval-latency.ts",
-    "kb:search": "tsx src/scripts/search.ts"
+    "kb:search": "tsx src/scripts/search.ts",
+    "traces": "tsx src/scripts/traces.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
